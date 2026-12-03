@@ -77,8 +77,6 @@ static const RcOption s_RcOptions[] =
 		"A dark backdrop behind the end statistics. Off: the original." },
 
 	// Game, Gameplay
-	{ "game_gameplay", "rc_retail_gameplay", RC_BOOL, "Original balance", "0", 0, 0, NULL,
-		"Brings back the original monster damage, health, AI and collision." },
 	{ "game_gameplay", "rc_infinite_stamina", RC_BOOL, "Infinite stamina", "0", 0, 0, NULL,
 		"Stamina never runs out. The stamina bar still shows." },
 	{ "game_gameplay", "rc_door_skip", RC_BOOL, "Skip the door fades", "0", 0, 0, NULL,
@@ -994,8 +992,8 @@ void CRcOptionsSheet::OnApplyChanges()
 //-----------------------------------------------------------------------------
 static const char s_szRcAbout[] =
 	"ReCoF " RECOF_VERSION "\n\n"
-	"Cry of Fear 1.6a rebuilt from the DeCoF source, with bug fixes and improvements. Speedrun techniques are "
-	"kept; the balance fixes go back to the original with Original balance (Game, Gameplay).\n\n"
+	"Cry of Fear 1.6a rebuilt from the DeCoF source: the same game, one to one, with its bugs fixed and "
+	"improvements. Speedrun techniques are kept.\n\n"
 	"github.com/caixax/ReCoF\n"
 	"The ReCoF Launcher installs and updates it: github.com/caixax/ReCoF-Launcher\n\n"
 	"Cry of Fear is by Team Psykskallar. Thanks to cd_n0 (RebuiltSimon), YaLTeR (BunnymodXT) and Valve.";

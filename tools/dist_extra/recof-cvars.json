@@ -2,14 +2,6 @@
   "schema": 1,
   "cvars": [
     {
-      "name": "rc_retail_gameplay",
-      "type": "bool",
-      "default": "0",
-      "group": "Gameplay",
-      "label_en": "Retail balance",
-      "desc_en": "Brings back the retail behavior of every balance fix at once: monster damage and health, AI, ladder climbs and collision."
-    },
-    {
       "name": "rc_infinite_stamina",
       "type": "bool",
       "default": "0",

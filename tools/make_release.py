@@ -66,9 +66,8 @@ do so at your own risk.
 }
 
 README = """{head}
-ReCoF is Cry of Fear 1.6a rebuilt from the DeCoF source with bug fixes and
-improvements. Speedrun techniques are kept; balance fixes can be switched back
-to retail with the console command rc_retail_gameplay 1.
+ReCoF is Cry of Fear 1.6a rebuilt from the DeCoF source: the same game, one to
+one, with its bugs fixed and improvements. Speedrun techniques are kept.
 
 HOW TO TEST
 With the ReCoF Launcher: install or update ReCoF from it (this build is on the
@@ -103,7 +102,6 @@ NOTES
   (impulse 201). Single player has no wait between sprays.
 
 NEW CONSOLE OPTIONS (default in brackets)
-  rc_retail_gameplay [0]   1 = retail behavior of every balance fix
   rc_hlmovement [0]        1 = Half-Life 1 movement as in WON (no stamina or sprint,
                            Half-Life ladders); turning it on sets rc_bhopcap 0,
                            rc_ducktap 1 and rc_autojump 1, turning it off sets them back

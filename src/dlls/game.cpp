@@ -60,7 +60,7 @@ cvar_t	mp_chattime = {"mp_chattime","10", FCVAR_SERVER };
 cvar_t	cf_recordmodels = {"cf_recordmodels","0", FCVAR_SERVER };
 cvar_t	cf_recordsounds = {"cf_recordsounds","0", FCVAR_SERVER };
 // ReCoF: 1 brings back the retail behavior of every balance fix (damage, health, AI, collision), for runners
-cvar_t	rc_retail_gameplay = {"rc_retail_gameplay","0", FCVAR_SERVER | FCVAR_ARCHIVE };
+cvar_t	rc_retail_gameplay = {"rc_retail_gameplay","0", FCVAR_SERVER };	// B565: console only, not saved
 // ReCoF: 0 removes the bunny hop speed cap (retail and default: 1); sent to client prediction as physinfo "nbh"
 cvar_t	rc_bhopcap = {"rc_bhopcap","1", FCVAR_SERVER | FCVAR_ARCHIVE };
 // ReCoF: 1 brings back the Half-Life ducktap (retail and default: 0); sent to client prediction as physinfo "dkt"
