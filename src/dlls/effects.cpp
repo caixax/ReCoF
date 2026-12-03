@@ -12487,18 +12487,25 @@ void CCoFHoodie::SendInitMessage( CBasePlayer *pPlayer )
 		case 10:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x20000, false, false ) )
 				UTIL_Remove( this );
+			// ReCoF (B567): retail had no break from here to case 15, so a hoodie or a book page was also removed
+			// when any later one was unlocked: once a higher page is in the record, a lower page never spawns again
+			break;
 		case 11:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x2000000, false, false ) )
 				UTIL_Remove( this );
+			break;
 		case 12:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x4000000, false, false ) )
 				UTIL_Remove( this );
+			break;
 		case 13:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x8000000, false, false ) )
 				UTIL_Remove( this );
+			break;
 		case 14:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x10000000, false, false ) )
 				UTIL_Remove( this );
+			break;
 		case 15:
 			if ( pPlayer->CheckingEndingOrUnlockables( 0x20000000, false, false ) )
 				UTIL_Remove( this );
