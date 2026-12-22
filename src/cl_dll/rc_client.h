@@ -98,6 +98,7 @@ void RcRunMark_Init( void );
 void RcRunMark_Frame( void );
 int RcRunMark_TimerVariant( int iMinute );
 void RcRunMark_ClearSerial( void );
+int RcRun_TimeMs( void );	// rc_speedrun.cpp
 int RcHudDraw( class CHudBase *p, float flTime );
 void RcHudScaleShutdown( void );
 void RcImeGame( int bGame );	// B555

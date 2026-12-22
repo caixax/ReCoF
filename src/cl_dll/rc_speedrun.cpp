@@ -425,14 +425,14 @@ static void RcTimerStart_f( void )
 // rc_timer_stop: the time stays until rc_timer_start
 static void RcTimerStop_f( void )
 {
-	if ( s_bRunActive && !s_bRunHeld && !s_bRunEnded )
-	{
-		char szCmd[48];
-		sprintf( szCmd, "rc_statsync h %d", (int)( s_flRunTime * 1000 ) );	// B624: the run's serial, as at an end
-		gEngfuncs.pfnServerCmd( szCmd );
-	}
 	if ( s_bRunActive )
 		s_bRunHeld = true;
+}
+
+// B624: the run's time in milliseconds for the scoreboard's statistics (rc_runmark.cpp), -1 without a run
+int RcRun_TimeMs( void )
+{
+	return s_bRunActive ? (int)( s_flRunTime * 1000 ) : -1;
 }
 
 // rc_timer_reset: back to zero and not running
@@ -511,12 +511,7 @@ static void RcRunFrame( void )
 		// Half-Life. It starts and resets only by hand (rc_timer_start, rc_timer_reset): the user did not want it
 		// to start whenever a campaign's first map loads, as the script's start did (rc_timer_auto, removed)
 		if ( !s_bRunEnded && RcRunEnd( v ) )
-		{
 			s_bRunEnded = true;
-			char szCmd[48];
-			sprintf( szCmd, "rc_statsync e %d", (int)( s_flRunTime * 1000 ) );	// B624: the run's serial
-			gEngfuncs.pfnServerCmd( szCmd );
-		}
 	}
 
 	RcRunPublish( &v );

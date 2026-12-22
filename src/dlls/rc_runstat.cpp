@@ -607,8 +607,8 @@ void RcStat_Frame( void )
 	}
 }
 
-// ClientCommand rc_statsync: the run ended (e <milliseconds>) or its timer was stopped by hand (h <milliseconds>), which
-// both show the serial, or the timer went on after either (r)
+// ClientCommand rc_statsync: the end statistics ask for the serial (e <milliseconds>), or the run timer went on after a
+// stop or the run's end (r)
 bool RcStat_Command( edict_t *pEntity, const char *pcmd )
 {
 	if ( strcmp( pcmd, "rc_statsync" ) )
@@ -620,7 +620,7 @@ bool RcStat_Command( edict_t *pEntity, const char *pcmd )
 	const char *op = CMD_ARGV( 1 );
 	if ( !strcmp( op, "r" ) )
 		s_RcStat.bits |= 1 << 8;
-	else if ( ( !strcmp( op, "e" ) || !strcmp( op, "h" ) ) && gmsgRcStatN )
+	else if ( !strcmp( op, "e" ) && gmsgRcStatN )
 	{
 		RcStat_Frame();
 		char serial[24];

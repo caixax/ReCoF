@@ -9,6 +9,7 @@
 #include "vgui_TeamFortressViewport.h"
 #include "rc_hudtext.h"
 #include "rc_client.h"
+#include "Credits_guess.h"
 
 #include <string.h>
 #include <ctype.h>
@@ -20,6 +21,7 @@ static bool			s_bRcMark;
 static char			s_szRcMarkMap[64];
 static char			s_szRcMarkLevel[64];
 static char			s_szRcSerial[32];
+static bool			s_bRcStatsAsked;	// the statistics screen showing asked for its serial
 
 // the variant of the grain for one place: the map a loading screen leads to, or a minute of the run
 static int RcMark_Variant( const char *pszWhat )
@@ -115,14 +117,21 @@ static void RcMark_Panels( void )
 	if ( !s_pRcSerialLabel )
 	{
 		CSchemeManager *pSchemes = gViewPort->GetSchemeManager();
-		s_pRcSerialLabel = new CRcTextLabel( "", 0, 0, ScreenWidth / 2, 48 );
+		s_pRcSerialLabel = new CRcTextLabel( "", 0, 0, ScreenWidth / 2, 28 );
 		s_pRcSerialLabel->setParent( gViewPort );
-		s_pRcSerialLabel->setFont( pSchemes->getFont( pSchemes->getSchemeHandle( "creditstitle" ) ) );
-		s_pRcSerialLabel->setFgColor( 235, 235, 235, 40 );
+		s_pRcSerialLabel->setFont( pSchemes->getFont( pSchemes->getSchemeHandle( "credits" ) ) );
+		s_pRcSerialLabel->setFgColor( 190, 190, 190, 70 );
 		s_pRcSerialLabel->setBgColor( 0, 0, 0, 255 );
 		s_pRcSerialLabel->setContentAlignment( vgui::Label::a_east );
 		s_pRcSerialLabel->setVisible( false );
 	}
+}
+
+// the end statistics' screen (the credits' second page, with its title) of a single player game
+static bool RcMark_Stats( void )
+{
+	CCredits *c = gViewPort ? gViewPort->m_pCredits_guess : NULL;
+	return c && c->isVisible() && c->m_pStatsTitleLabel_guess && c->m_pStatsTitleLabel_guess->isVisible();
 }
 
 static void RcMark_Show( void )
@@ -135,10 +144,10 @@ static void RcMark_Show( void )
 	}
 	if ( s_pRcSerialLabel )
 	{
-		int margin = ScreenHeight / 20;
-		s_pRcSerialLabel->setBounds( ScreenWidth / 2 - margin, ScreenHeight - margin - 48, ScreenWidth / 2, 48 );
+		int margin = ScreenHeight / 90 > 4 ? ScreenHeight / 90 : 4;
+		s_pRcSerialLabel->setBounds( ScreenWidth / 2 - margin, ScreenHeight - margin - 28, ScreenWidth / 2, 28 );
 		s_pRcSerialLabel->setText( (int)strlen( s_szRcSerial ) + 1, s_szRcSerial );
-		s_pRcSerialLabel->setVisible( s_szRcSerial[0] != 0 );
+		s_pRcSerialLabel->setVisible( s_szRcSerial[0] && RcMark_Stats() );
 	}
 }
 
@@ -149,13 +158,32 @@ void RcRunMark_ClearSerial( void )
 		s_pRcSerialLabel->setVisible( false );
 }
 
-// HUD_Redraw: the grain goes once the next map is in
+// HUD_Redraw: the grain goes once the next map is in; the statistics screen asks for its serial when it shows, with
+// the run timer's time, or the game's own time without a timed run, and shows it as long as it stays
 void RcRunMark_Frame( void )
 {
 	if ( s_bRcMark && strcmp( RcMark_Level(), s_szRcMarkLevel ) )
 		s_bRcMark = false;
-	if ( ( s_pRcMarkPanel && s_pRcMarkPanel->isVisible() != s_bRcMark ) || ( s_szRcSerial[0] && !s_pRcSerialLabel ) ||
-		( s_pRcMarkParent && s_pRcMarkParent != gViewPort && s_szRcSerial[0] ) )
+
+	bool bStats = RcMark_Stats();
+	if ( bStats && !s_bRcStatsAsked )
+	{
+		s_bRcStatsAsked = true;
+		s_szRcSerial[0] = 0;
+		int ms = RcRun_TimeMs();
+		CCredits *c = gViewPort->m_pCredits_guess;
+		if ( ms < 0 )
+			ms = ( c->m_iHours_guess * 3600 + c->m_iMinutes_guess * 60 + c->m_iSeconds_guess ) * 1000;
+		char szCmd[48];
+		sprintf( szCmd, "rc_statsync e %d", ms );
+		gEngfuncs.pfnServerCmd( szCmd );
+	}
+	else if ( !bStats )
+		s_bRcStatsAsked = false;
+
+	bool bLabel = s_szRcSerial[0] && bStats;
+	if ( ( s_pRcMarkPanel && s_pRcMarkPanel->isVisible() != s_bRcMark ) || ( s_pRcSerialLabel && s_pRcSerialLabel->isVisible() != bLabel ) ||
+		( bLabel && !s_pRcSerialLabel ) || ( s_pRcMarkParent && s_pRcMarkParent != gViewPort && bLabel ) )
 		RcMark_Show();
 }
 
