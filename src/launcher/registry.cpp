@@ -192,7 +192,9 @@ void CRegistry::WriteString( const char *key, const char *value )
 //-----------------------------------------------------------------------------
 static const char *GetGameName_guess( void )
 {
-	return "Half-Life";
+	// ReCoF (B625): retail opened Half-Life's key, so the 640x480 retry after a failed start (B279) went where
+	// hw.dll never reads it, and every start wrote EngineDLL into Half-Life's own settings
+	return "Cry of Fear";
 }
 
 //-----------------------------------------------------------------------------

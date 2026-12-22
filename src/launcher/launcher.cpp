@@ -304,22 +304,9 @@ int APIENTRY WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdL
 
 	// ReCoF (B619): the engine lists only the display modes of the colour depth in ScreenBPP, 16 when the value is
 	// missing, and Windows 10 drivers can list no 16 bit mode at all; with an empty list -fullscreen opened a 640x480
-	// window and wrote 0 for the width, height and depth, which kept the list empty at every later start. hw.dll keeps
-	// its settings under the Cry of Fear key, and the registry object here opens the Half-Life one (retail)
-	HKEY hRcVideo;
-	if ( RegCreateKeyEx( HKEY_CURRENT_USER, "Software\\Valve\\Cry of Fear\\Settings", 0, NULL, REG_OPTION_NON_VOLATILE,
-		KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &hRcVideo, NULL ) == ERROR_SUCCESS )
-	{
-		DWORD dwBpp = 0, dwType = 0, dwSize = sizeof( dwBpp );
-
-		if ( RegQueryValueEx( hRcVideo, "ScreenBPP", NULL, &dwType, (LPBYTE)&dwBpp, &dwSize ) != ERROR_SUCCESS || dwType != REG_DWORD || dwBpp != 32 )
-		{
-			dwBpp = 32;
-			RegSetValueEx( hRcVideo, "ScreenBPP", 0, REG_DWORD, (LPBYTE)&dwBpp, sizeof( dwBpp ) );
-		}
-
-		RegCloseKey( hRcVideo );
-	}
+	// window and wrote 0 for the width, height and depth, which kept the list empty at every later start
+	if ( registry->ReadInt( "ScreenBPP", 0 ) != 32 )
+		registry->WriteInt( "ScreenBPP", 32 );
 
 	// The engine crashed while setting the video mode last time
 	if ( registry->ReadInt( "CrashInitializingVideoMode", FALSE ) )
