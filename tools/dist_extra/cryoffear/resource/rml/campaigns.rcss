@@ -144,6 +144,21 @@
 	white-space: pre;
 }
 
+#needs
+{
+	display: block;
+	margin-top: 6dp;
+	height: 20dp;
+	font-size: 15dp;
+	color: #e0a040;
+}
+
+#about.short
+{
+	margin-top: 6dp;
+	height: 84dp;
+}
+
 #about
 {
 	display: block;

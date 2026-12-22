@@ -42,21 +42,26 @@ The list shows every `maps/*.custom` file. It holds three quoted pairs:
 - `description`: the title in the list, up to 63 characters.
 - `author`: up to 63 characters.
 
-ReCoF's Custom Campaign browser also shows four keys of its own when a file has them:
+ReCoF's Custom Campaign browser also reads keys of its own when a file has them:
 
 ```
 "version" "1.2"
 "icon" "resource/icon.png"
 "thumbnail" "resource/thumbnail.jpg"
 "about" "A few lines on the campaign: what it is about, how long it takes."
+"recof" "0.2.8"
+"website" "https://example.com/my-campaign"
 ```
 
 - `icon`: a small square picture beside the title in the list (128 by 128 is plenty).
 - `thumbnail`: a 16:9 picture over the description (640 by 360 or more).
 - `about`: up to 600 characters, shown under the title and author.
 - `version`: up to 31 characters.
+- `recof`: the oldest ReCoF the campaign needs (for scripts or keys added in that version). An older ReCoF still lists and plays it, with a line saying which version it was made for. A beta of that version counts as that version.
+- `website`: a link, starting with `https://` or `http://`, opened in the player's browser by a Website button. A link with spaces, quotes or other characters an address does not have is left out.
+- `banner`: the same as `thumbnail` (the name the campaign plan used); `thumbnail` wins when a file has both.
 
-The pictures are TGA, PNG, JPG or BMP files, with paths from the campaign's folder (from `cryoffear/` for a campaign in `maps/`). A picture that is missing leaves an empty place. The template campaign has all four ([sdk/template](../sdk/template/README.md)).
+The pictures are TGA, PNG, JPG or BMP files, with paths from the campaign's folder (from `cryoffear/` for a campaign in `maps/`). A picture that is missing leaves an empty place. The template campaign has the first four ([sdk/template](../sdk/template/README.md)).
 
 Other keys are ignored by vanilla and by ReCoF, so a file stays readable everywhere. A value must not be exactly `firstmap`, `author` or `description`, or the parser takes it for a key.
 

@@ -26,7 +26,9 @@
 #include "Difficulty_guess.h"
 #include "SaveLoad_guess.h"
 #include "rc_campaign.h"
+#include "rc_version.h"
 #include "parsemsg.h"
+#include <shellapi.h>
 
 #include <string.h>
 
@@ -285,6 +287,8 @@ struct RcRmlCampEntry
 {
 	int index = -1;				// in CGameMenu::m_Campaigns_guess
 	Rml::String title, author, version, about, icon, thumb;
+	Rml::String needs;			// B628: the ReCoF its "recof" key asks for, when that is newer than this one
+	Rml::String website;		// B628: its "website", an http or https address
 	bool saves = false;			// it has saves of its own
 	bool menu = false;			// it has a menu of its own (resource/rml/menu.rml)
 };
@@ -464,6 +468,8 @@ static bool RcRml_Start( void )
 			entry.RegisterMember( "about", &RcRmlCampEntry::about );
 			entry.RegisterMember( "icon", &RcRmlCampEntry::icon );
 			entry.RegisterMember( "thumb", &RcRmlCampEntry::thumb );
+			entry.RegisterMember( "needs", &RcRmlCampEntry::needs );
+			entry.RegisterMember( "website", &RcRmlCampEntry::website );
 			entry.RegisterMember( "saves", &RcRmlCampEntry::saves );
 			entry.RegisterMember( "menu", &RcRmlCampEntry::menu );
 		}
@@ -476,6 +482,7 @@ static bool RcRml_Start( void )
 		model.BindEventCallback( "play", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) { strcpy( s_szRcRmlBrowserDo, "play" ); } );
 		model.BindEventCallback( "load", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) { strcpy( s_szRcRmlBrowserDo, "load" ); } );
 		model.BindEventCallback( "back", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) { strcpy( s_szRcRmlBrowserDo, "back" ); } );
+		model.BindEventCallback( "website", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) { strcpy( s_szRcRmlBrowserDo, "web" ); } );
 		s_RcRmlCampsModel = model.GetModelHandle();
 	}
 	// play, load and back close the page, which must not happen inside RmlUi's handling of the click that asked for
@@ -899,6 +906,8 @@ static void RcRml_ReadManifest( const char *pszFolder, RcRmlCampaign_t &c )
 // and custom/), each with what its .custom file gives besides the first map, title (description) and author:
 //   "icon"       a small square picture        "thumbnail"  a 16:9 picture
 //   "about"      a few lines on the campaign   "version"    its version
+//   "recof"      the oldest ReCoF it needs     "website"    a link, http or https (B628)
+//   "banner"     the same as "thumbnail", the name the campaigns plan gave it (B628)
 // The pictures are TGA, PNG, JPG or BMP files of the campaign's folder (of cryoffear/ for a campaign in maps/). Play
 // does what picking a campaign in the old list did (its own menu, or the game's difficulty screen); Load game opens
 // the Load screen with its slots; Back and Escape go back to the main menu.
@@ -949,6 +958,40 @@ static Rml::String RcRml_CampPicture( const campaign_t_guess &c, const char *psz
 	return szUrl;
 }
 
+// B628: is version a (a "recof" key) newer than b (this build)? Up to three numbers each; what follows them (-beta.1)
+// does not count, so a campaign made with a beta of a version is playable in that version
+static bool RcRml_VersionNewer( const char *a, const char *b )
+{
+	for ( int i = 0; i < 3; i++ )
+	{
+		int x = atoi( a ), y = atoi( b );
+		if ( x != y )
+			return x > y;
+		while ( *a >= '0' && *a <= '9' )
+			a++;
+		while ( *b >= '0' && *b <= '9' )
+			b++;
+		a += *a == '.';
+		b += *b == '.';
+	}
+	return false;
+}
+
+// B628: a "website" value the browser may open: http:// or https://, then only the characters of an address
+static bool RcRml_WebsiteOk( const char *psz )
+{
+	if ( strnicmp( psz, "https://", 8 ) && strnicmp( psz, "http://", 7 ) )
+		return false;
+	if ( strlen( psz ) > 200 )
+		return false;
+	for ( const unsigned char *p = (const unsigned char *)psz; *p; p++ )
+	{
+		if ( *p <= ' ' || *p >= 0x7F || strchr( "\"<>\\^`{|}", *p ) )
+			return false;
+	}
+	return true;
+}
+
 static void RcRml_CampEntry( const campaign_t_guess &c, int index, RcRmlCampEntry &e )
 {
 	e.index = index;
@@ -973,7 +1016,7 @@ static void RcRml_CampEntry( const campaign_t_guess &c, int index, RcRmlCampEntr
 		strncpy( szKey, token, sizeof( szKey ) - 1 );
 		szKey[sizeof( szKey ) - 1] = 0;
 		const bool bKnown = !stricmp( szKey, "icon" ) || !stricmp( szKey, "thumbnail" ) || !stricmp( szKey, "about" ) ||
-			!stricmp( szKey, "version" );
+			!stricmp( szKey, "version" ) || !stricmp( szKey, "recof" ) || !stricmp( szKey, "website" ) || !stricmp( szKey, "banner" );
 		if ( !bKnown )
 			continue;
 		p = gEngfuncs.COM_ParseFile( p, token );
@@ -983,12 +1026,28 @@ static void RcRml_CampEntry( const campaign_t_guess &c, int index, RcRmlCampEntr
 			e.icon = RcRml_CampPicture( c, token );
 		else if ( !stricmp( szKey, "thumbnail" ) )
 			e.thumb = RcRml_CampPicture( c, token );
+		else if ( !stricmp( szKey, "banner" ) )
+		{
+			if ( e.thumb.empty() )
+				e.thumb = RcRml_CampPicture( c, token );
+		}
+		else if ( !stricmp( szKey, "recof" ) )
+		{
+			token[31] = 0;
+			if ( RcRml_VersionNewer( token, RECOF_VERSION ) )
+				e.needs = RcRml_Latin1( token );
+		}
+		else if ( !stricmp( szKey, "website" ) )
+		{
+			if ( RcRml_WebsiteOk( token ) )
+				e.website = token;
+		}
 		else if ( !stricmp( szKey, "about" ) )
 		{
 			token[600] = 0;
 			e.about = RcRml_Latin1( token );
 		}
-		else
+		else if ( !stricmp( szKey, "version" ) )
 		{
 			token[31] = 0;
 			e.version = RcRml_Latin1( token );
@@ -1042,6 +1101,14 @@ static void RcRml_BrowserEvent( const char *pszVerb, int n )
 		return;
 	const campaign_t_guess &c = pMenu->m_Campaigns_guess[index];
 	gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+
+	if ( !strcmp( pszVerb, "web" ) )
+	{
+		// B628: the campaign's website in the player's browser (RcRml_WebsiteOk checked it when the list was read)
+		if ( !s_RcRmlCampCur.website.empty() )
+			ShellExecuteA( NULL, "open", s_RcRmlCampCur.website.c_str(), NULL, NULL, SW_SHOWNORMAL );
+		return;
+	}
 
 	if ( !strcmp( pszVerb, "play" ) )
 	{

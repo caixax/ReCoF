@@ -6,8 +6,8 @@
 	<link type="text/rcss" href="campaigns.rcss"/>
 </head>
 <!-- ReCoF (B615): the Custom Campaign browser. The data model "campaigns" (src/cl_dll/rc_rml.cpp) has the list of the
-     installed campaigns, the selected one (cur) and the events select, play, load and back. A campaign's icon,
-     thumbnail, about and version come from its .custom file (docs/campaigns.md). -->
+     installed campaigns, the selected one (cur) and the events select, play, load, website and back. A campaign's
+     icon, thumbnail, about, version, website and the ReCoF it needs come from its .custom file (docs/campaigns.md). -->
 <body data-model="campaigns">
 	<div id="window">
 		<div id="band"><span class="title">CUSTOM CAMPAIGNS</span><span class="sub">{{ list.size }} installed</span></div>
@@ -30,10 +30,12 @@
 				</div>
 				<div id="dtitle">{{ cur.title }}</div>
 				<div id="dmeta"><span data-if="cur.author != ''">by {{ cur.author }}</span><span data-if="cur.version != ''">   version {{ cur.version }}</span></div>
-				<div id="about">{{ cur.about }}</div>
+				<div id="needs" data-if="cur.needs != ''">Made for ReCoF {{ cur.needs }} or newer: update ReCoF, or some of it may not work.</div>
+				<div id="about" data-class-short="cur.needs != ''">{{ cur.about }}</div>
 				<div id="actions">
 					<button class="primary" data-event-click="play">Play</button>
 					<button data-if="cur.saves" data-event-click="load">Load game</button>
+					<button data-if="cur.website != ''" data-event-click="website">Website</button>
 				</div>
 			</div>
 		</div>
