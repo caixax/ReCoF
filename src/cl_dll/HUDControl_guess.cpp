@@ -946,7 +946,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 	m_pBlackScreen_guess->setBgColor( 0, 0, 0, 255 );
 	m_pBlackScreen_guess->setVisible( false );
 
-	m_pVoteLabel_guess = new Label( " ", ScreenWidth / 2 - 128, ScreenHeight / 2, 256, 32 );
+	m_pVoteLabel_guess = new CRcTextLabel( " ", ScreenWidth / 2 - 128, ScreenHeight / 2, 256, 32 );	// ReCoF (B627): the pager font, smooth
 	m_pVoteLabel_guess->setParent( this );
 	m_pVoteLabel_guess->setFont( m_pPagerFont_guess );
 	m_pVoteLabel_guess->setFgColor( 255, 255, 255, 0 );
@@ -957,7 +957,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 
 	for ( i = 0; i < 4; i++ )
 	{
-		m_pLobbyLabel_guess[i] = new Label( " ", ScreenWidth / 2 - 512 + i * 256, ScreenHeight / 2 + 32, 256, 32 );
+		m_pLobbyLabel_guess[i] = new CRcTextLabel( " ", ScreenWidth / 2 - 512 + i * 256, ScreenHeight / 2 + 32, 256, 32 );	// ReCoF (B627): the pager font, smooth
 		m_pLobbyLabel_guess[i]->setParent( m_pLobbyBackground_guess );
 		m_pLobbyLabel_guess[i]->setFont( m_pPagerFont_guess );
 		m_pLobbyLabel_guess[i]->setFgColor( 255, 255, 255, 0 );
@@ -972,7 +972,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 	m_pLobbyLabel_guess[2]->setPos( 429, 257 );
 	m_pLobbyLabel_guess[3]->setPos( 429, 440 );
 
-	m_pVoteKickLabel_guess = new Label( " ", ScreenWidth / 2 - 128, ScreenHeight / 2 + 64, 256, 32 );
+	m_pVoteKickLabel_guess = new CRcTextLabel( " ", ScreenWidth / 2 - 128, ScreenHeight / 2 + 64, 256, 32 );	// ReCoF (B627): the pager font, smooth
 	m_pVoteKickLabel_guess->setParent( this );
 	m_pVoteKickLabel_guess->setFont( m_pPagerFont_guess );
 	m_pVoteKickLabel_guess->setFgColor( 255, 255, 255, 0 );
@@ -1015,7 +1015,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 	m_pMessageLabel2_guess->setText( " " );
 	m_pMessageLabel2_guess->setContentAlignment( Label::a_center );
 
-	m_pLookingAtLabel_guess = new Label( " ", ScreenWidth / 2 - 128, ScreenHeight / 2 - 40, 256, 32 );
+	m_pLookingAtLabel_guess = new CRcTextLabel( " ", ScreenWidth / 2 - 128, ScreenHeight / 2 - 40, 256, 32 );	// ReCoF (B627): the pager font, smooth
 	m_pLookingAtLabel_guess->setParent( this );
 	m_pLookingAtLabel_guess->setFont( m_pPagerFont_guess );
 	m_pLookingAtLabel_guess->setFgColor( 255, 255, 255, 0 );
@@ -1026,7 +1026,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 	int iBarX, iBarY;
 	m_pStaminaBar_guess->getPos( iBarX, iBarY );
 
-	m_pDeathLabel_guess = new Label( "", ScreenWidth - 133, 5, 128, 40 );
+	m_pDeathLabel_guess = new CRcTextLabel( "", ScreenWidth - 133, 5, 128, 40 );	// ReCoF (B627): the pager font, smooth
 	m_pDeathLabel_guess->setParent( this );
 	m_pDeathLabel_guess->setFont( m_pPagerFont_guess );
 	m_pDeathLabel_guess->setFgColor( 255, 0, 0, 255 );
@@ -1036,7 +1036,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 
 	for ( i = 0; i < 4; i++ )
 	{
-		m_pPlayerLabel_guess[i] = new Label( "", ScreenWidth - 133, ScreenHeight / 1.5 + i * 48, 128, 48 );
+		m_pPlayerLabel_guess[i] = new CRcTextLabel( "", ScreenWidth - 133, ScreenHeight / 1.5 + i * 48, 128, 48 );	// ReCoF (B627): the pager font, smooth
 		m_pPlayerLabel_guess[i]->setParent( this );
 		m_pPlayerLabel_guess[i]->setFont( m_pPagerFont_guess );
 		m_pPlayerLabel_guess[i]->setFgColor( 255, 255, 255, 0 );
@@ -1066,7 +1066,7 @@ CHUDControl::CHUDControl() : Panel( 0, 0, ScreenWidth, ScreenHeight )
 		int w, h;
 		m_pPagerFont_guess->getTextSize( "ysizetestg", w, h );
 
-		m_pSayTextLabel_guess[i] = new Label( "", m_iSayTextX_guess, m_iSayTextY_guess + i * 32, ScreenWidth, 32 );
+		m_pSayTextLabel_guess[i] = new CRcTextLabel( "", m_iSayTextX_guess, m_iSayTextY_guess + i * 32, ScreenWidth, 32 );	// ReCoF (B627): the pager font, smooth
 		m_pSayTextLabel_guess[i]->setParent( this );
 		m_pSayTextLabel_guess[i]->setFont( m_pPagerFont_guess );
 		m_pSayTextLabel_guess[i]->setFgColor( 255, 255, 255, 0 );

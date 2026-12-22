@@ -126,10 +126,15 @@ void CRcTextLabel::paint()
 // "chaptertitle", where Arial has 11.1), so there it is an en and a hair space (0.58 of the size), and a line keeps its
 // length (the chapter title's underline, drawn from the bitmap font's width, fits it); the regular faces need less
 // (credits: a space of 5, 7 and 7 pixels against Arial's 3.6, 4.4 and 5.3: a space and a hair space at 13 and 16
-// pixels, and at 19 pixels, its 18.7 rounded up, the letters make up the difference; measured at 800 and 1280 wide)
+// pixels, and at 19 pixels, its 18.7 rounded up, the letters make up the difference; measured at 800 and 1280 wide).
+// B627: "pager" (chat, the names and health of the others, what the player looks at, votes, the co-op statistics) is
+// Arial 8 points drawn without smoothing in the bitmap files: its .chw widths are Liberation Sans at 9, 10 and 11
+// pixels (0.3 of a pixel a letter off), with a space of 4, 5 and 5 pixels against 2.5, 2.8 and 3.1, so a space and
+// two hair spaces, a space, and a space and a hair space keep a line of chat within 3 percent of its length
 #define RC_SPACE		" "
 #define RC_SPACE_HAIR	" \xE2\x80\x8A"
 #define RC_SPACE_WIDE	"\xE2\x80\x82\xE2\x80\x8A"	// an en and a hair space
+#define RC_SPACE_HAIR2	" \xE2\x80\x8A\xE2\x80\x8A"	// a space and two hair spaces
 
 struct RcHudFace_t
 {
@@ -145,6 +150,7 @@ static const RcHudFace_t s_RcHudFaces[] =
 	{ "chaptertitle",	{ 35, 37, 40 },	true,	{ RC_SPACE_WIDE, RC_SPACE_WIDE, RC_SPACE_WIDE } },
 	{ "creditstitle",	{ 27, 29, 32 },	true,	{ RC_SPACE_WIDE, RC_SPACE_WIDE, RC_SPACE_WIDE } },
 	{ "inventory",		{ 13, 13, 13 },	false,	{ RC_SPACE_HAIR, RC_SPACE_HAIR, RC_SPACE_HAIR } },
+	{ "pager",			{ 9, 10, 11 },	false,	{ RC_SPACE_HAIR2, RC_SPACE, RC_SPACE_HAIR } },
 };
 
 // the scheme of a font, or -1
