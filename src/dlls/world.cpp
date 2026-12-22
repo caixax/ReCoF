@@ -439,12 +439,16 @@ void CGlobalState::ClearStates( void )
 extern void RcScript_StoreReset( void );
 extern void RcScript_StoreSave( CSave &save );
 extern void RcScript_StoreRestore( CRestore &restore, SAVERESTOREDATA *pSaveData );
+void RcStat_NewGame( void );	// ReCoF (B624): rc_runstat.cpp
+void RcStat_Save( CSave &save );
+void RcStat_Restore( CRestore &restore, SAVERESTOREDATA *pSaveData );
 
 void SaveGlobalState( SAVERESTOREDATA *pSaveData )
 {
 	CSave saveHelper( pSaveData );
 	gGlobalState.Save( saveHelper );
 	RcScript_StoreSave( saveHelper );
+	RcStat_Save( saveHelper );	// ReCoF (B624)
 }
 
 
@@ -455,6 +459,7 @@ void RestoreGlobalState( SAVERESTOREDATA *pSaveData )
 	CRestore restoreHelper( pSaveData );
 	gGlobalState.Restore( restoreHelper );
 	RcScript_StoreRestore( restoreHelper, pSaveData );
+	RcStat_Restore( restoreHelper, pSaveData );	// ReCoF (B624)
 	RcCoop_KeysReset( true );	// ReCoF (B596)
 }
 
@@ -464,6 +469,7 @@ void ResetGlobalState( void )
 	gGlobalState.ClearStates();
 	RcScript_StoreReset();
 	RcCoop_KeysReset( false );	// ReCoF (B596)
+	RcStat_NewGame();	// ReCoF (B624)
 	gInitHUD = TRUE;	// Init the HUD on a new game / load game
 }
 

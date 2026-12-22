@@ -396,6 +396,8 @@ def link(dll):
     import shutil
     shutil.copyfile(out, os.path.join(bindir, lk["out"]))
     print("linked build/bin/%s" % lk["out"])
+    if dll == "hl":
+        stat_stamp(os.path.join(bindir, lk["out"]))
     if "retail" in lk:
         subprocess.call([sys.executable, os.path.join(ROOT, "tools", "compare_pe.py"),
                          os.path.join(bindir, lk["out"]), os.path.join(ROOT, lk["retail"])])
@@ -438,11 +440,71 @@ def achieve_key_header():
     print("achievements: %s build" % ("official" if official else "unofficial"))
 
 
+STAT_KEY_FILE = os.path.join(os.path.dirname(ROOT), "ReCoF-Launcher", "keys", "stats.key")
+STAT_HEADER = os.path.join(ROOT, "build", "gen", "rc_statw.h")
+STAT_STAMP = os.path.join(ROOT, "build", "gen", "rc_statw.stamp")
+
+
+def stat_weights(version):
+    """The scoreboard statistics' weights of hl.dll (B624) for a version, from RECOF_STATS_KEY or
+    ReCoF-Launcher/keys/stats.key (64 hex digits, never in a repository); without one, the public weights."""
+    import hashlib
+    import hmac
+    text = os.environ.get("RECOF_STATS_KEY", "").strip()
+    if not text and os.path.isfile(STAT_KEY_FILE):
+        text = open(STAT_KEY_FILE).read().strip()
+    official = bool(text) and os.environ.get("RECOF_STATS_UNOFFICIAL") != "1"
+    master = bytes.fromhex(text) if official else hashlib.sha256(b"ReCoF public statistics").digest()
+    if len(master) != 32:
+        sys.exit("the statistics key must be 64 hex digits")
+    return official, hmac.new(master, b"recof-stat " + version.encode(), hashlib.sha256).digest()
+
+
+def recof_version():
+    import re
+    text = open(os.path.join(ROOT, "src", "cl_dll", "rc_version.h")).read()
+    return re.search(r'RECOF_VERSION\s+"([^"]+)"', text).group(1)
+
+
+def stat_weights_header():
+    """build/gen/rc_statw.h: the weights for the version in rc_version.h, in two tables."""
+    import hashlib
+    version = recof_version()
+    official, w = stat_weights(version)
+    v = hashlib.sha256(b"ReCoF statistics columns" + w).digest()
+    t = bytes(w[i] ^ v[(i * 13 + 5) & 31] ^ ((0xA7 + i * 0x3B) & 0xFF) for i in range(32))
+
+    def arr(x):
+        return ", ".join("0x%02x" % c for c in x)
+
+    out = ("// written by tools/build.py (stat_weights_header), not in the repository\n"
+           "#define RC_STATW_OFFICIAL %d\n"
+           "static const unsigned char s_RcStatW[32] = { %s };\n"
+           "static const unsigned char s_RcStatV[32] = { %s };\n") % (official, arr(t), arr(v))
+    os.makedirs(os.path.dirname(STAT_HEADER), exist_ok=True)
+    if not os.path.isfile(STAT_HEADER) or open(STAT_HEADER).read() != out:
+        open(STAT_HEADER, "w", newline="\n").write(out)
+    print("statistics: %s build for %s" % ("official" if official else "unofficial", version))
+
+
+def stat_stamp(hl_path):
+    """build/gen/rc_statw.stamp: the version, the kind of weights and the SHA-256 of the hl.dll linked with them,
+    which make_release.py checks."""
+    import hashlib
+    version = recof_version()
+    official, w = stat_weights(version)
+    digest = hashlib.sha256(open(hl_path, "rb").read()).hexdigest()
+    key_id = hashlib.sha256(b"id" + w).hexdigest()[:16]
+    json.dump({"version": version, "official": official, "key_id": key_id, "hl_sha256": digest},
+              open(STAT_STAMP, "w"), indent=1)
+
+
 def main():
     if len(sys.argv) < 3 and not (len(sys.argv) == 2 and sys.argv[1] == "base"):
         sys.exit(__doc__)
     cmd, sel = sys.argv[1], sys.argv[2:]
     achieve_key_header()
+    stat_weights_header()
     if cmd == "link":
         link(sel[0])
         return

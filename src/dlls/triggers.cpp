@@ -3528,6 +3528,8 @@ void CChangeLevel :: ChangeLevelNow( CBaseEntity *pActivator )
 	}
 //	ALERT( at_console, "Level touches %d levels\n", ChangeList( levels, 16 ) );
 	ALERT( at_debug, "CHANGE LEVEL: %s %s\n", st_szNextMap, st_szNextSpot );
+	void RcStat_Level( const char *pszMap );	// ReCoF (B624), rc_runstat.cpp
+	RcStat_Level( st_szNextMap );
 	CHANGE_LEVEL( st_szNextMap, st_szNextSpot );
 }
 

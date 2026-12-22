@@ -270,6 +270,24 @@ static int RcDrawSeparator( int x, int y, bool bColon, const int *color )
 	return x + iSize + iSize / 2;
 }
 
+// ReCoF (B624): the separator before the milliseconds, in the rounding mark of the scoreboard's statistics
+// (rc_runmark.cpp): both dots, the lower, the upper or one in the middle
+static int RcDrawRoundingMark( int x, int y, int iMark, const int *color )
+{
+	int iTall = RcDigitHeight();
+	int iSize = iTall / 6 > 2 ? iTall / 6 : 2;
+
+	x += iSize / 2;
+	if ( iMark == 0 || iMark == 2 )
+		FillRGBA( x, y + iTall / 3 - iSize / 2, iSize, iSize, color[0], color[1], color[2], 255 );
+	if ( iMark == 0 || iMark == 1 )
+		FillRGBA( x, y + iTall * 2 / 3 - iSize / 2, iSize, iSize, color[0], color[1], color[2], 255 );
+	if ( iMark == 3 )
+		FillRGBA( x, y + iTall / 2 - iSize / 2, iSize, iSize, color[0], color[1], color[2], 255 );
+
+	return x + iSize + iSize / 2;
+}
+
 //-----------------------------------------------------------------------------
 // the run timer (B312). It keeps cryoffear.asl's rules but reads the game's real state. The script's hw.dll
 // addresses only happen to follow that state in retail: its "loading" is the text of light style 21, its "can move"
@@ -369,6 +387,7 @@ static bool RcRunEnd( const RcRunValues_t &v )
 
 static void RcRunNew( void )
 {
+	RcRunMark_ClearSerial();	// B624
 	s_bRunActive = true;
 	s_bRunEnded = false;
 	s_bRunHeld = false;
@@ -379,6 +398,7 @@ static void RcRunNew( void )
 
 static void RcRunClear( void )
 {
+	RcRunMark_ClearSerial();	// B624
 	s_bRunActive = false;
 	s_bRunEnded = false;
 	s_bRunHeld = false;
@@ -396,6 +416,8 @@ static void RcTimerStart_f( void )
 		return;
 	}
 
+	if ( s_bRunHeld || s_bRunEnded )
+		gEngfuncs.pfnServerCmd( (char *)"rc_statsync r" );	// B624: the scoreboard's statistics hear it went on
 	s_bRunHeld = false;
 	s_bRunEnded = false;
 }
@@ -403,6 +425,12 @@ static void RcTimerStart_f( void )
 // rc_timer_stop: the time stays until rc_timer_start
 static void RcTimerStop_f( void )
 {
+	if ( s_bRunActive && !s_bRunHeld && !s_bRunEnded )
+	{
+		char szCmd[48];
+		sprintf( szCmd, "rc_statsync h %d", (int)( s_flRunTime * 1000 ) );	// B624: the run's serial, as at an end
+		gEngfuncs.pfnServerCmd( szCmd );
+	}
 	if ( s_bRunActive )
 		s_bRunHeld = true;
 }
@@ -483,7 +511,12 @@ static void RcRunFrame( void )
 		// Half-Life. It starts and resets only by hand (rc_timer_start, rc_timer_reset): the user did not want it
 		// to start whenever a campaign's first map loads, as the script's start did (rc_timer_auto, removed)
 		if ( !s_bRunEnded && RcRunEnd( v ) )
+		{
 			s_bRunEnded = true;
+			char szCmd[48];
+			sprintf( szCmd, "rc_statsync e %d", (int)( s_flRunTime * 1000 ) );	// B624: the run's serial
+			gEngfuncs.pfnServerCmd( szCmd );
+		}
 	}
 
 	RcRunPublish( &v );
@@ -517,7 +550,7 @@ static void RcDrawTimer( void )
 	x = RcDrawSeparator( x, y, true, color );
 	sprintf( szPart, "%02d", ms / 1000 % 60 );
 	x = RcDrawDigits( x, y, szPart, color );
-	x = RcDrawSeparator( x, y, true, color );
+	x = RcDrawRoundingMark( x, y, RcRunMark_TimerVariant( ms / 60000 ), color );	// B624
 	sprintf( szPart, "%03d", ms % 1000 );
 	RcDrawDigits( x, y, szPart, color );
 }

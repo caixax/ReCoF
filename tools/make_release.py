@@ -247,6 +247,15 @@ def main():
         if b"RCA-UNOFFICIAL-BUILD" in client:
             sys.exit("client.dll is an unofficial achievements build: put the key in ReCoF-Launcher/keys/achievements.key "
                      "(or RECOF_ACHIEVEMENT_KEY), then relink it (build.py link client)")
+    # B624: hl.dll's scoreboard statistics carry the release's weights (tools/build.py stat_stamp)
+    import json
+    stamp_path = os.path.join(ROOT, "build", "gen", "rc_statw.stamp")
+    stamp = json.load(open(stamp_path)) if os.path.isfile(stamp_path) else {}
+    with open(os.path.join(BIN, "hl.dll"), "rb") as f:
+        hl_sha = hashlib.sha256(f.read()).hexdigest()
+    if not stamp.get("official") or stamp.get("version") != version or stamp.get("hl_sha256") != hl_sha:
+        sys.exit("hl.dll is not an official statistics build of %s: put the key in ReCoF-Launcher/keys/stats.key "
+                 "(or RECOF_STATS_KEY), set the version, then relink it (build.py link hl)" % version)
 
     staged = []
     for rel, src, what in FILES:

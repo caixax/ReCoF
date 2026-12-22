@@ -130,6 +130,8 @@ static void RcCutsceneSkip( CBasePlayer *pPlayer )
 
 	g_bRcCutsceneSkip = true;
 	CVAR_SET_FLOAT( "host_framerate", RC_CUTSCENE_SKIP_FRAME );
+	void RcStat_Scene( void );	// B624
+	RcStat_Scene();
 }
 
 // ReCoF (B571): Enter in a scene the map keeps from being skipped, single player (CTriggerCamera::FollowTarget, which

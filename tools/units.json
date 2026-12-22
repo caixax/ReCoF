@@ -687,6 +687,7 @@
           "name": "dlls/rc_script",
           "source": "src/dlls/rc_script.cpp"
         },
+        {"name": "dlls/rc_runstat", "source": "src/dlls/rc_runstat.cpp", "includes": ["src/dlls", "src/engine", "src/common", "src/pm_shared", "src/game_shared", "build/gen"]},
         {
           "name": "dlls/rc_script_api",
           "source": "src/dlls/rc_script_api.cpp"
@@ -1311,6 +1312,7 @@
           "dlls/rc_svprof",
           "dlls/rc_achieve",
           "dlls/rc_script",
+          "dlls/rc_runstat",
           "dlls/rc_script_api",
           "dlls/rc_script_string",
           "dlls/rc_campaign_check",
@@ -2154,6 +2156,51 @@
         {
           "name": "cl_dll/rc_hudtext",
           "source": "src/cl_dll/rc_hudtext.cpp",
+          "cflags": [
+            "/nologo",
+            "/c",
+            "/O2",
+            "/Ob1",
+            "/Oy-",
+            "/GS",
+            "/GR",
+            "/EHsc",
+            "/MT",
+            "/W3",
+            "/Gd",
+            "/fp:precise",
+            "/Zc:wchar_t",
+            "/Zc:forScope",
+            "/std:c++17"
+          ],
+          "defines": [
+            "WIN32",
+            "NDEBUG",
+            "_WINDOWS",
+            "CLIENT_DLL",
+            "CLIENT_WEAPONS",
+            "RMLUI_STATIC_LIB"
+          ],
+          "includes": [
+            "src/cl_dll",
+            "src/utils/vgui/include",
+            "src/engine",
+            "src/common",
+            "src/pm_shared",
+            "src/dlls",
+            "src/game_shared",
+            "src/external",
+            "src/external/discord-rpc/include",
+            "refs/irrklang-1.6.0/include",
+            "refs/id3lib-3.8.3/include",
+            "src/external/rapidjson/include",
+            "build/gen",
+            "src/external/RmlUi/Include"
+          ]
+        },
+        {
+          "name": "cl_dll/rc_runmark",
+          "source": "src/cl_dll/rc_runmark.cpp",
           "cflags": [
             "/nologo",
             "/c",
@@ -9915,6 +9962,7 @@
           "cl_dll/rc_rml",
           "cl_dll/rc_rml_render",
           "cl_dll/rc_hudtext",
+          "cl_dll/rc_runmark",
           "cl_dll/rc_camphud",
           "external/rmlui/Core/BaseXMLParser",
           "external/rmlui/Core/Box",

@@ -255,6 +255,7 @@ int DLLEXPORT HUD_Redraw( float time, int intermission )
 
 	void RcRml_Picture( void );
 	RcRml_Picture();	// ReCoF (B621): the HUD's smooth text reads GL's state once a picture
+	RcRunMark_Frame();	// ReCoF (B624)
 	gHUD.Redraw( time, intermission );
 	RcSmooth_Redraw();	// ReCoF (B315): cl_showfps with smooth frames, also when CHud::Redraw returns early
 

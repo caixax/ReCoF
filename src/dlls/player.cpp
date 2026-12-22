@@ -1384,6 +1384,10 @@ void LinkUserMessages( void )
 	gmsgRcAchieve = REG_USER_MSG( "RcAchieve", -1 );	// ReCoF (B563): achievements (rc_achieve.cpp)
 	extern int gmsgRcPage;
 	gmsgRcPage = REG_USER_MSG( "RcPage", -1 );	// ReCoF (B606): the scripts' pages (rc_script_api.cpp)
+	extern int gmsgRcStatW, gmsgRcStatL, gmsgRcStatN;	// ReCoF (B624): the scoreboard's statistics (rc_runstat.cpp)
+	gmsgRcStatW = REG_USER_MSG( "RcStatW", 5 );
+	gmsgRcStatL = REG_USER_MSG( "RcStatL", -1 );
+	gmsgRcStatN = REG_USER_MSG( "RcStatN", -1 );
 }
 
 LINK_ENTITY_TO_CLASS( player, CBasePlayer );

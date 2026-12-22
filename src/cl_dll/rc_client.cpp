@@ -941,6 +941,7 @@ void RcClient_Init( void )
 	RcRml_Init();		// rc_rml.cpp (B600): the RmlUi trial's commands
 	void RcHudText_Init( void );
 	RcHudText_Init();	// rc_hudtext.cpp (B620): rc_hud_font
+	RcRunMark_Init();	// rc_runmark.cpp (B624)
 	void RcCampHud_Init( void );
 	RcCampHud_Init();	// rc_camphud.cpp (B623): a campaign's HUD page
 	RcPrefetch_Start();	// B363: the files the HUD reads during play, once in the background

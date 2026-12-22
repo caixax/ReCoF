@@ -92,6 +92,12 @@ void RcRawMouseShutdown( void );
 float RcHudScale( void );
 namespace vgui { class Panel; }
 bool RcHudPanelScale( vgui::Panel *panel, float &s, float &ax, float &ay );	// B620: false when the panel keeps its size
+
+// rc_runmark.cpp (B624): the scoreboard's statistics on screen
+void RcRunMark_Init( void );
+void RcRunMark_Frame( void );
+int RcRunMark_TimerVariant( int iMinute );
+void RcRunMark_ClearSerial( void );
 int RcHudDraw( class CHudBase *p, float flTime );
 void RcHudScaleShutdown( void );
 void RcImeGame( int bGame );	// B555
