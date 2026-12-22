@@ -516,6 +516,104 @@ cvar_t	*g_psv_gravity = NULL;
 cvar_t	*g_psv_aim = NULL;
 cvar_t	*g_footsteps = NULL;
 
+// ReCoF (B626): the saved options of this DLL. The engine writes them to config.cfg (FCVAR_ARCHIVE), but it loads this
+// DLL only at the first map, after config.cfg, userconfig.cfg, autoexec.cfg and the command line have run, and the
+// values they gave these cvars were dropped: every start began with the defaults (Half-Life movement, iron sights
+// toggle, hints, door skip and the others went back to off). They are given again here in the engine's order:
+// valve.rc runs autoexec.cfg and then the command line (stuffcmds), and GameUI then runs config.cfg, which ends with
+// userconfig.cfg, so a saved value wins over the command line, as it does for the client's cvars.
+static cvar_t *s_pRcSavedCvars[] = { &disablehints, &ironsights_toggle, &sv_votekick_time, &sv_lobby_time,
+	&sv_auto_respawn_time, &sv_coopcprtime, &rc_bhopcap, &rc_ducktap, &rc_infinite_stamina, &rc_hlmovement,
+	&rc_door_skip, &rc_player_collide, &cof_subtitlelanguage };
+
+static cvar_t *RcSavedCvar( const char *pszName, int iLen )
+{
+	for ( int i = 0; i < (int)( sizeof( s_pRcSavedCvars ) / sizeof( s_pRcSavedCvars[0] ) ); i++ )
+	{
+		const char *n = s_pRcSavedCvars[i]->name;
+		if ( (int)strlen( n ) == iLen && !strnicmp( n, pszName, iLen ) )
+			return s_pRcSavedCvars[i];
+	}
+	return NULL;
+}
+
+// one value: a quoted string, or a word up to a space, a ; or the end of the line
+static int RcSavedValue( const char *p, char *out, int size )
+{
+	int n = 0;
+	if ( *p == '"' )
+	{
+		p++;
+		while ( *p && *p != '"' && *p != '\n' && *p != '\r' && n < size - 1 )
+			out[n++] = *p++;
+	}
+	else
+	{
+		while ( *p && *p != ' ' && *p != '\t' && *p != ';' && *p != '\n' && *p != '\r' && n < size - 1 )
+			out[n++] = *p++;
+	}
+	out[n] = 0;
+	return n;
+}
+
+static void RcSavedCvarsFromFile( const char *pszFile )
+{
+	int iLen = 0;
+	char *pFile = (char *)LOAD_FILE_FOR_ME( (char *)pszFile, &iLen );
+	if ( !pFile )
+		return;
+
+	// LOAD_FILE_FOR_ME ends the text with a 0
+	for ( const char *p = pFile; *p; )
+	{
+		while ( *p == ' ' || *p == '\t' || *p == ';' )
+			p++;
+		const char *name = p;
+		while ( *p && *p != ' ' && *p != '\t' && *p != ';' && *p != '\n' && *p != '\r' )
+			p++;
+		cvar_t *pCvar = RcSavedCvar( name, (int)( p - name ) );
+		while ( *p == ' ' || *p == '\t' )
+			p++;
+		char szValue[64];
+		if ( pCvar && *p != '\n' && *p != '\r' && RcSavedValue( p, szValue, sizeof( szValue ) ) )
+			CVAR_SET_STRING( pCvar->name, szValue );
+		while ( *p && *p != '\n' )
+			p++;
+		if ( *p )
+			p++;
+	}
+	FREE_FILE( pFile );
+}
+
+static void RcSavedCvarsRestore( void )
+{
+	// a dedicated server runs no config.cfg (the engine says so in Host_WriteConfiguration): server.cfg sets them
+	if ( IS_DEDICATED_SERVER() )
+		return;
+
+	RcSavedCvarsFromFile( "autoexec.cfg" );
+
+#ifdef _WIN32
+	// +name value on the command line, as the launcher passes options
+	const char *p = GetCommandLineA();
+	while ( p && ( p = strchr( p, '+' ) ) != NULL )
+	{
+		const char *name = ++p;
+		while ( *p && *p != ' ' && *p != '\t' && *p != '"' )
+			p++;
+		cvar_t *pCvar = RcSavedCvar( name, (int)( p - name ) );
+		while ( *p == ' ' || *p == '\t' )
+			p++;
+		char szValue[64];
+		if ( pCvar && *p != '+' && ( *p != '-' || ( p[1] >= '0' && p[1] <= '9' ) ) && RcSavedValue( p, szValue, sizeof( szValue ) ) )
+			CVAR_SET_STRING( pCvar->name, szValue );
+	}
+#endif
+
+	RcSavedCvarsFromFile( "config.cfg" );
+	RcSavedCvarsFromFile( "userconfig.cfg" );
+}
+
 // Register your console variables here
 // This gets called one time when the game is initialied
 void GameDLLInit( void )
@@ -1002,6 +1100,8 @@ void GameDLLInit( void )
 	CVAR_REGISTER (&bullet_punch_divide);
 	CVAR_REGISTER (&blast_punch_max);
 	CVAR_REGISTER (&blast_punch_divide);
+
+	RcSavedCvarsRestore();	// ReCoF (B626)
 
 	SERVER_COMMAND( "exec skill.cfg\n" );
 }

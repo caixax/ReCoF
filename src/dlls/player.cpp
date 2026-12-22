@@ -4084,7 +4084,14 @@ void CBasePlayer::PreThink(void)
 	// ReCoF (rc_hlmovement): Half-Life movement plays as the WON version did, so turning it on also turns the
 	// bunny hop cap off and ducktap and autojump on, and turning it off turns them back. Only when the cvar
 	// changes, so each one can still be set by hand afterwards; rc_autojump is the host's client cvar
+	// B626: the first frame takes the saved value as it is, so the saved bhop cap, duck-tap and autojump stay
 	static bool s_bRcHLLinked = false;
+	static bool s_bRcHLLinkSeen = false;
+	if ( !s_bRcHLLinkSeen )
+	{
+		s_bRcHLLinkSeen = true;
+		s_bRcHLLinked = rc_hlmovement.value != 0;
+	}
 	if ( ( rc_hlmovement.value != 0 ) != s_bRcHLLinked )
 	{
 		s_bRcHLLinked = rc_hlmovement.value != 0;
