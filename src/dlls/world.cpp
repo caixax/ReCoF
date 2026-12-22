@@ -741,6 +741,9 @@ void SpecialMapPrecache( bool global )
 
 void CWorld :: Precache( void )
 {
+	void RcStat_Spawn( void );	// ReCoF (B624): rc_runstat.cpp
+	RcStat_Spawn();
+
 	if ( strstr( STRING( gpGlobals->mapname ), "doc_" ) )
 		g_iDoctorMode = 1;
 	else

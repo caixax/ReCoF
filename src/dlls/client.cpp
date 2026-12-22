@@ -2653,6 +2653,7 @@ void StartFrame( void )
 //	CheckDesiredList(); //LRC
 	CheckAssistList(); //LRC
 	RcScript_Frame();	// ReCoF (B593)
+	RcStat_Frame();	// ReCoF (B624)
 }
 
 

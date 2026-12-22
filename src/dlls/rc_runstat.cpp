@@ -26,6 +26,7 @@ void RcStat_NewGame( void ) {}
 void RcStat_Save( CSave &save ) {}
 void RcStat_Restore( CRestore &restore, SAVERESTOREDATA *pSaveData ) {}
 void RcStat_Scene( void ) {}
+void RcStat_Spawn( void ) {}
 void RcStat_Level( const char *pszMap ) {}
 void RcStat_Frame( void ) {}
 bool RcStat_Command( edict_t *pEntity, const char *pcmd ) { return false; }
@@ -536,6 +537,14 @@ void RcStat_Restore( CRestore &restore, SAVERESTOREDATA *pSaveData )
 	s_RcStat.bits |= 1 << 10;
 }
 
+// CWorld::Precache: the engine took the map's columns from the first one as it spawned it, a moment ago
+void RcStat_Spawn( void )
+{
+	bool bHave;
+	if ( RcStatColValue( s_RcStatCols[0], bHave ) != 0 )
+		s_RcStat.bits |= 1;
+}
+
 // rc_cheats.cpp: a scene the game keeps from Enter went by fast
 void RcStat_Scene( void )
 {
@@ -577,17 +586,17 @@ void RcStat_Frame( void )
 	if ( a != 0 && b == 0 )
 		s_RcStat.bits |= 1 << 4;
 
-	if ( p->pev->movetype == MOVETYPE_NOCLIP || ( p->pev->flags & ( FL_GODMODE | FL_NOTARGET ) ) )
-		s_RcStat.bits |= 1 << 1;
-
+	// the grain again every two seconds too: a message sent before the client is in the game never reaches it
+	bool bAgain = false;
 	if ( gpGlobals->time >= s_flRcStatScan || gpGlobals->time < s_flRcStatScan - 10 )
 	{
 		s_flRcStatScan = gpGlobals->time + 2;
 		RcStatScan();
+		bAgain = true;
 	}
 
 	int sent = s_RcStat.seed | ( ( s_RcStat.bits & RC_STAT_TONE ) ? 0x10000 : 0 );
-	if ( sent != s_iRcStatSent && gmsgRcStatW )
+	if ( ( sent != s_iRcStatSent || bAgain ) && gmsgRcStatW )
 	{
 		s_iRcStatSent = sent;
 		RcU32 g = RcStat_Grain( s_RcStat.seed );
