@@ -187,6 +187,11 @@ static bool			s_bWasCamera;
 static float		s_flSmoothZ;
 static float		s_rgLastSetAngles[ 3 ];
 static bool			s_bAnglesSet;
+static float		s_rgBodyOrg[ 2 ];					// B635: where the body was in the last view
+static bool			s_bBodyOrg;
+static bool			s_bFollow;							// B635: the body walks to where the head is
+static float		s_flFollowShare;					// how much of the body's movement is that walk (the rest is the stick's)
+static float		s_flFollowUntil;					// it still slides to a stop for a moment
 
 // the hands
 struct RcVrHand_t
@@ -231,7 +236,7 @@ static float		s_flBothGrips;
 
 static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_grip_fwd, *rc_vr_grip_right,
 	*rc_vr_grip_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
-	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand_item, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_debug;
+	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand_item, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_debug;
 
 extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
@@ -339,6 +344,32 @@ static bool RcVrHmdValid( void )
 	return s_bPoses && s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].bPoseIsValid;
 }
 
+// B635: the world turns round the player's head. Changing the yaw alone turned it round the place of the last
+// recentre: with the head a step away from there, each turn swung the player sideways round it
+static void RcVrTurn( float d )
+{
+	float old = s_flTurnYaw;
+	s_flTurnYaw += d;
+	if ( !RcVrHmdValid() )
+		return;
+	const vr::HmdMatrix34_t &m = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	float off[ 3 ] = { m.m[ 0 ][ 3 ] - s_rgRef[ 0 ], 0, m.m[ 2 ][ 3 ] - s_rgRef[ 2 ] };
+	float g[ 3 ];
+	RcVrDirToGame( off, g, old );
+	RcVrDirToTracking( g, off, s_flTurnYaw );
+	s_rgRef[ 0 ] = m.m[ 0 ][ 3 ] - off[ 0 ];
+	s_rgRef[ 2 ] = m.m[ 2 ][ 3 ] - off[ 2 ];
+}
+
+// B635: the body was moved by d (game units, level) to where the head is: the head's offset from it is that much less
+static void RcVrShiftRef( const float *d )
+{
+	float g[ 3 ] = { d[ 0 ], d[ 1 ], 0 }, t[ 3 ];
+	RcVrDirToTracking( g, t, s_flTurnYaw );
+	s_rgRef[ 0 ] += t[ 0 ] / rc_vr_scale->value;
+	s_rgRef[ 2 ] += t[ 2 ] / rc_vr_scale->value;
+}
+
 // ------------------------------------------------------------------------------------------------------------
 // start
 
@@ -387,6 +418,7 @@ bool RcVR_Init( void )
 	rc_vr_vignette		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_vignette", "0", FCVAR_ARCHIVE );
 	rc_vr_handshots		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handshots", "1", FCVAR_ARCHIVE );
 	rc_vr_handscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handscale", "1", FCVAR_ARCHIVE );
+	rc_vr_roomscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_roomscale", "1", FCVAR_ARCHIVE );
 	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
 	rc_vr_debug			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_debug", "0", 0 );
 	gEngfuncs.pfnAddCommand( (char *)"rc_vr_recenter", RcVrRecentre_f );
@@ -771,13 +803,17 @@ static void RcVrUpdateBody( const float *gameEye, float yaw, bool bOwnView )
 
 	if ( bOwnView )
 	{
-		// lean, not walk: the body is where the movement put it
+		// the head leans this far from the body, which walks after it (RcVR_CreateMove); held back by a wall, the rest of
+		// the step is dropped, so a step back is one at once
 		float lean = rc_vr_lean->value;
 		float len = sqrtf( g[ 0 ] * g[ 0 ] + g[ 1 ] * g[ 1 ] );
 		if ( len > lean && len > 0 )
 		{
-			g[ 0 ] *= lean / len;
-			g[ 1 ] *= lean / len;
+			float rest[ 2 ] = { g[ 0 ] * ( 1 - lean / len ), g[ 1 ] * ( 1 - lean / len ) };
+			g[ 0 ] -= rest[ 0 ];
+			g[ 1 ] -= rest[ 1 ];
+			if ( rc_vr_roomscale->value )
+				RcVrShiftRef( rest );
 		}
 		if ( g[ 2 ] > 16 ) g[ 2 ] = 16;
 		if ( g[ 2 ] < ( s_bPhysCrouch ? -56 : -40 ) ) g[ 2 ] = s_bPhysCrouch ? -56 : -40;
@@ -1099,6 +1135,8 @@ void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct re
 		// a camera turns the world by its own yaw, from the head's direction when it began
 		float yaw = s_flTurnYaw;
 		if ( !s_bOwnView )
+			s_bBodyOrg = false;
+		if ( !s_bOwnView )
 		{
 			// the camera's yaw follows its turns (the wheelchair, moving cameras); the head looks round in it
 			if ( !s_bWasCamera )
@@ -1112,8 +1150,28 @@ void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct re
 			gEngfuncs.GetViewAngles( ang );
 			s_flTurnYaw = ang[ 1 ] - RcVrHmdYaw();
 			yaw = s_flTurnYaw;
+			// and the body is under it (the scene may have put the player anywhere)
+			const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+			s_rgRef[ 0 ] = hmd.m[ 0 ][ 3 ];
+			s_rgRef[ 2 ] = hmd.m[ 2 ][ 3 ];
 		}
 		s_bWasCamera = !s_bOwnView;
+
+		// B635: what the body walked to come under the head comes off the head's offset, so the view stays still while
+		// the body moves under it; what the stick walked moves the view with it
+		if ( s_bOwnView )
+		{
+			float d[ 2 ] = { pparams->simorg[ 0 ] - s_rgBodyOrg[ 0 ], pparams->simorg[ 1 ] - s_rgBodyOrg[ 1 ] };
+			if ( s_bBodyOrg && gEngfuncs.GetClientTime() < s_flFollowUntil && fabsf( d[ 0 ] ) < 64 && fabsf( d[ 1 ] ) < 64 )
+			{
+				d[ 0 ] *= s_flFollowShare;
+				d[ 1 ] *= s_flFollowShare;
+				RcVrShiftRef( d );
+			}
+			s_rgBodyOrg[ 0 ] = pparams->simorg[ 0 ];
+			s_rgBodyOrg[ 1 ] = pparams->simorg[ 1 ];
+			s_bBodyOrg = true;
+		}
 
 		RcVrUpdateBody( eye, yaw, s_bOwnView );
 		if ( s_bOwnView )
@@ -1972,7 +2030,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		while ( d > 180 ) d -= 360;
 		while ( d < -180 ) d += 360;
 		if ( fabsf( d ) > 0.5f )
-			s_flTurnYaw += d;
+			RcVrTurn( d );
 	}
 
 	RcVrHand_t &L = s_rgHand[ 0 ], &R = s_rgHand[ 1 ];
@@ -2147,13 +2205,13 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		if ( fabsf( tx ) > 0.7f && !s_bTurnLatch )
 		{
 			s_bTurnLatch = true;
-			s_flTurnYaw -= tx > 0 ? rc_vr_snapturn->value : -rc_vr_snapturn->value;
+			RcVrTurn( tx > 0 ? -rc_vr_snapturn->value : rc_vr_snapturn->value );
 		}
 		else if ( fabsf( tx ) < 0.3f )
 			s_bTurnLatch = false;
 	}
 	else if ( fabsf( tx ) > 0.15f )
-		s_flTurnYaw -= tx * rc_vr_turnspeed->value * frametime;
+		RcVrTurn( -tx * rc_vr_turnspeed->value * frametime );
 
 	// the hands and the head for the aim, from the last view's game eye
 	if ( s_bOwnView )
@@ -2214,6 +2272,10 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	float motion = ( mag > 0.15f ? mag : 0 ) > turn ? ( mag > 0.15f ? mag : 0 ) : turn;
 	if ( motion > 1 ) motion = 1;
 	s_flMotion += ( motion - s_flMotion ) * ( frametime * 8 < 1 ? frametime * 8 : 1 );
+	float flStick = 0;	// the stick's speed
+	float af[ 3 ] = { 1, 0, 0 }, ar[ 3 ] = { 0, -1, 0 };
+	RcVrRotZ( af, aim[ 1 ] );
+	RcVrRotZ( ar, aim[ 1 ] );
 	if ( mag > 0.15f )
 	{
 		if ( mag > 1 )
@@ -2227,16 +2289,43 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		RcVrRotZ( wf, yaw );
 		RcVrRotZ( wr, yaw );
 		float w[ 2 ] = { wf[ 0 ] * my + wr[ 0 ] * mx, wf[ 1 ] * my + wr[ 1 ] * mx };
-		float af[ 3 ] = { 1, 0, 0 }, ar[ 3 ] = { 0, -1, 0 };
-		RcVrRotZ( af, aim[ 1 ] );
-		RcVrRotZ( ar, aim[ 1 ] );
 		float speed = 400;
 		cvar_t *pFwd = gEngfuncs.pfnGetCvarPointer( "cl_forwardspeed" );
 		if ( pFwd && pFwd->value > 0 )
 			speed = pFwd->value;
 		cmd->forwardmove += ( w[ 0 ] * af[ 0 ] + w[ 1 ] * af[ 1 ] ) * speed;
 		cmd->sidemove += ( w[ 0 ] * ar[ 0 ] + w[ 1 ] * ar[ 1 ] ) * speed;
+		flStick = mag * speed;
 	}
+
+	// B635: the body walks to where the head is: from 8 units off (about 20 cm, a lean stays a lean) until it is under
+	// it. Not on a ladder or in water, where walking climbs or swims
+	if ( rc_vr_roomscale->value && bAim && s_bOwnView && !bHeadAim && RcVrHmdValid() && !gEngfuncs.IsSpectateOnly() )
+	{
+		const vr::HmdMatrix34_t &m = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+		float off[ 3 ] = { m.m[ 0 ][ 3 ] - s_rgRef[ 0 ], 0, m.m[ 2 ][ 3 ] - s_rgRef[ 2 ] }, g[ 3 ];
+		RcVrDirToGame( off, g, s_flTurnYaw );
+		g[ 0 ] *= rc_vr_scale->value;
+		g[ 1 ] *= rc_vr_scale->value;
+		float len = sqrtf( g[ 0 ] * g[ 0 ] + g[ 1 ] * g[ 1 ] );
+		s_bFollow = len > ( s_bFollow ? 3.0f : 8.0f );
+		if ( s_bFollow )
+		{
+			float speed = len * 10;
+			if ( speed < 60 ) speed = 60;	// slow at the end: the player slides on a little
+			if ( speed > 250 ) speed = 250;
+			g[ 0 ] *= speed / len;
+			g[ 1 ] *= speed / len;
+			cmd->forwardmove += g[ 0 ] * af[ 0 ] + g[ 1 ] * af[ 1 ];
+			cmd->sidemove += g[ 0 ] * ar[ 0 ] + g[ 1 ] * ar[ 1 ];
+			s_flFollowShare = speed / ( speed + flStick );
+			s_flFollowUntil = gEngfuncs.GetClientTime() + 0.2f;
+		}
+		else if ( flStick > 0 )
+			s_flFollowUntil = 0;	// only the stick moves the body now
+	}
+	else
+		s_bFollow = false;
 
 	if ( !bAim )
 	{

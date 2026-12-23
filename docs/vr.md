@@ -42,7 +42,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 ## What it does
 
 - Each eye is drawn on its own with the headset's projection, through the engine's own view loop; 4x multisampling; the second eye repeats the first one's picture without running the frame's effects again.
-- The head moves the eyes from where the game puts the player's eye (leaning a little is allowed, walking away from the body is not); a scene's camera turns the world while the head looks round in it.
+- The head moves the eyes from where the game puts the player's eye (leaning stays a lean; after a step of about 20 cm in the room the body walks under the head, and stops at walls). The stick turns the world round the head; a scene's camera turns the world while the head looks round in it.
 - The right hand holds the weapon model: its wrist sits on the controller and the arms are folded away. The left controller has its own hand, drawn from the weapon model's left hand, or the flashlight or lantern. Weapon models without a left hand, and empty hands, use Simon's hands from `v_actions.mdl`.
 - Shots leave from the gun in the hand and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
 - The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. The VR menu is glass: the street, or the level, shows between its panels. With the game's own menu, its dialogs or the console open in a level, the panel shows the game flat with the menu over it, in a dark room.
@@ -61,6 +61,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 | `rc_vr_aimpitch` | 35 | Degrees the gun points under the controller's own forward; change it if shots go above or under the controller's line |
 | `rc_vr_grip_fwd`, `rc_vr_grip_right`, `rc_vr_grip_up` | -4, 0, -2 | Where the hand sits on the controller, in cm |
 | `rc_vr_scale` | 37.5 | Game units a metre (the world's size) |
+| `rc_vr_roomscale` | 1 | The body walks to where the head is in the room; 0: it stays, and the head only leans |
 | `rc_vr_lean` | 24 | How far the head may lean away from the body, in units |
 | `rc_vr_snapturn`, `rc_vr_turnspeed` | 45, 180 | Snap turn degrees (0: smooth), smooth turn degrees a second |
 | `rc_vr_movehand` | 0 | 1: move towards where the left hand points |

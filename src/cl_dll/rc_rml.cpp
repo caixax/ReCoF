@@ -314,7 +314,7 @@ static Rml::String	s_RcRmlVrPage = "main";
 static char			s_szRcRmlVrDo[24];	// a button's action, run by RcRml_Frame, out of RmlUi's event handling
 static Rml::DataModelHandle	s_RcRmlVrModel;
 
-static const char *s_pszRcRmlVrCvars[] = { "snapturn", "turnspeed", "vignette", "movehand", "physcrouch", "twohand", "holsters",
+static const char *s_pszRcRmlVrCvars[] = { "snapturn", "turnspeed", "vignette", "movehand", "roomscale", "physcrouch", "twohand", "holsters",
 	"swing", "handshots", "aimpitch", "handscale", "lefthand", "hud_dist", "hud_width", "menu_dist", "menu_width", "mirror",
 	"renderscale", "msaa" };
 
