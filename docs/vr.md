@@ -22,7 +22,7 @@ The HUD and the menus have the window's shape in the headset, so a 16:9 window g
 | Left trigger | Secondary attack (aim down the sights) | |
 | Right grip | Use; at a holster, take its quick slot | |
 | Left grip | Dodge; with the left hand in front of the gun, hold it with both hands | |
-| A | Reload | |
+| A | Reload; held half a second in a cutscene, skips it | |
 | B | Next quick slot | Back (Escape) |
 | X | Inventory | Close the inventory |
 | Y | Game menu (Escape) | Back (Escape) |

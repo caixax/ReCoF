@@ -1914,6 +1914,27 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	s_bCursorMode = RcIN_MouseFree() != 0 || !active;
 	RcVrHoldMask( s_bCursorMode );
 
+	// B632: A held half a second in a camera scene skips it (rc_cutscene_skip, as Enter); held, so that a press meant as
+	// a reload does not
+	static float s_flSkipHeld;
+	static bool s_bSkipLatch;	// back in the game A counts again only once it was let go (no reload after the skip)
+	if ( !s_bOwnView && !s_bCursorMode && active && RcVrPressed( R, vr::k_EButton_A ) )
+	{
+		s_bSkipLatch = true;
+		if ( s_flSkipHeld >= 0 && ( s_flSkipHeld += frametime ) > 0.5f )
+		{
+			s_flSkipHeld = -1;
+			gEngfuncs.pfnServerCmd( (char *)"rc_cutscene_skip" );
+			if ( R.valid )
+				s_pSystem->TriggerHapticPulse( R.index, 0, 3000 );
+		}
+	}
+	else if ( !RcVrPressed( R, vr::k_EButton_A ) )
+	{
+		s_flSkipHeld = 0;
+		s_bSkipLatch = false;
+	}
+
 	// both grips held 1.5 s: recentre
 	if ( RcVrPressed( L, vr::k_EButton_Grip ) && RcVrPressed( R, vr::k_EButton_Grip ) )
 	{
@@ -2015,7 +2036,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	if ( !bGrip )
 		s_bGripHolster = false;
 	RcVrButton( RCVB_USE, bGrip && !s_bGripHolster );
-	RcVrButton( RCVB_RELOAD, RcVrPressed( R, vr::k_EButton_A ) );
+	RcVrButton( RCVB_RELOAD, RcVrPressed( R, vr::k_EButton_A ) && !s_bSkipLatch );
 	RcVrButton( RCVB_DODGE, RcVrPressed( L, vr::k_EButton_Grip ) && !RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand );
 	RcVrButton( RCVB_SPRINT, RcVrPressed( L, vr::k_EButton_SteamVR_Touchpad ) );
 	RcVrButton( RCVB_INVENTORY, RcVrPressed( L, vr::k_EButton_A ) );
