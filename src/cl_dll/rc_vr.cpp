@@ -2516,7 +2516,8 @@ static void RcVrDrawOverlays( int e, float screen[ 3 ][ 4 ], float sw, float sh,
 
 static void RcVrMirror( void )
 {
-	// the left eye to the window, cropped to the window's shape, and the 2D over it
+	// the left eye to the window, cropped to the window's shape round where the eye looks straight ahead (its picture
+	// reaches further out than in), so the HUD and the panels are in the middle
 	int w, h;
 	RcVrWindowSize( w, h );
 	gl.glViewport( 0, 0, w, h );
@@ -2528,18 +2529,14 @@ static void RcVrMirror( void )
 	gl.glDisable( GL_BLEND );
 	gl.glEnable( GL_TEXTURE_2D );
 	gl.glBindTexture( GL_TEXTURE_2D, s_rgEyeTex[ 0 ] );
-	float aspW = (float)w / h, aspE = (float)s_iEyeW / s_iEyeH;
-	float u0 = 0, u1 = 1, v0 = 0, v1 = 1;
-	if ( aspW > aspE )
-	{
-		float k = aspE / aspW;
-		v0 = 0.5f - k * 0.5f; v1 = 0.5f + k * 0.5f;
-	}
+	const float *tan = s_rgTan[ 0 ];
+	float tw = min( fabsf( tan[ 0 ] ), fabsf( tan[ 1 ] ) ), th = min( fabsf( tan[ 2 ] ), fabsf( tan[ 3 ] ) );
+	if ( tw * h > th * w )
+		tw = th * w / h;
 	else
-	{
-		float k = aspW / aspE;
-		u0 = 0.5f - k * 0.5f; u1 = 0.5f + k * 0.5f;
-	}
+		th = tw * h / w;
+	float u0 = ( -tw - tan[ 0 ] ) / ( tan[ 1 ] - tan[ 0 ] ), u1 = ( tw - tan[ 0 ] ) / ( tan[ 1 ] - tan[ 0 ] );
+	float v0 = ( -th - tan[ 2 ] ) / ( tan[ 3 ] - tan[ 2 ] ), v1 = ( th - tan[ 2 ] ) / ( tan[ 3 ] - tan[ 2 ] );
 	gl.glColor4f( 1, 1, 1, 1 );
 	gl.glBegin( GL_QUADS );
 	gl.glTexCoord2f( u0, v0 ); gl.glVertex3f( 0, 0, 0 );
@@ -2695,13 +2692,17 @@ static void __stdcall RcVrSwap( HDC hDC )
 		}
 	}
 
-	// the window: the left eye with the 2D over it
+	// the window: the left eye, which has the HUD or the panel in it already (B634: the 2D was drawn once more over it,
+	// so a stream showed the HUD twice), or the flat window when no eye was drawn
 	if ( rc_vr_mirror->value )
 	{
 		RcVrMirror();
-		gl.glEnable( GL_TEXTURE_2D );
-		float m[ 3 ][ 4 ] = { { 1, 0, 0, 0.5f }, { 0, 1, 0, 0.5f }, { 0, 0, 1, 0 } };
-		RcVrDrawScreen( m, 1, 1, !bWorld ? 1 : bMenu && ( RcVrMenu_Level() || RcRml_VrVisible() ) ? 2 : 0 );
+		if ( !bWorld || !RcVrHmdValid() )
+		{
+			gl.glEnable( GL_TEXTURE_2D );
+			float m[ 3 ][ 4 ] = { { 1, 0, 0, 0.5f }, { 0, 1, 0, 0.5f }, { 0, 0, 1, 0 } };
+			RcVrDrawScreen( m, 1, 1, 1 );
+		}
 	}
 
 	gl.glMatrixMode( GL_TEXTURE );
