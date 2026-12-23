@@ -51,6 +51,7 @@
 #include "CgWater_guess.h"
 #include "exception.h" // buz
 #include "log.h"
+#include "rc_vr.h"
 
 //=========================================================
 // Declarations this file takes from the Steamworks SDK
@@ -1493,6 +1494,13 @@ char *CHud::GetKeyForCommand_guess( char *pszCommand )
 {
 	static char szKey[256];
 	szKey[0] = 0;
+
+	// B637: in a headset the controller's button
+	if ( const char *pszControl = RcVR_KeyName( pszCommand ) )
+	{
+		strcpy( szKey, pszControl );
+		return szKey;
+	}
 
 	char szConfig[256];
 	strcpy( szConfig, gEngfuncs.pfnGetGameDirectory() );

@@ -80,6 +80,16 @@ void	RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bo
 // tri.cpp: the pass that only gives the window back for the game menu's drawing (B633): nothing is drawn in it
 bool	RcVR_NullPass( void );
 
+// B637, the controllers' buttons (rc_vr_bind_*): a control's action by number, the ids (NULL past the last one), the
+// actions' titles, a new action for a control (no control: all of them; no action: its default), and for the game's
+// hints the control of a command, NULL without VR or when none has it
+int		RcVR_Bind( int c );
+const char *RcVR_ControlId( int c );
+const char *RcVR_ActionId( int b );
+const char *RcVR_ActionTitle( int b );
+void	RcVR_SetBind( const char *pszControl, const char *pszAction );
+const char *RcVR_KeyName( const char *pszCommand );
+
 // a short buzz of the right controller, in microseconds (at most 3999): the pointer over a button (B633)
 void	RcVR_Pulse( int us );
 

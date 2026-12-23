@@ -249,25 +249,70 @@ button.item.on:hover
 .pad
 {
 	display: block;
-	padding: 30dp 36dp;
+	position: relative;
+	padding: 18dp 36dp;
+}
+
+/* the controllers, with a ring on the control the laser is on (B637) */
+#art
+{
+	position: relative;
+	display: block;
+	width: 376dp;
+	height: 237dp;
+	margin: 0 auto;
+}
+
+#art img
+{
+	position: absolute;
+	left: 0;
+	top: 0;
+	width: 376dp;
+	height: 237dp;
+}
+
+.spot
+{
+	position: absolute;
+	box-sizing: border-box;
+	background-color: rgba(214, 26, 34, 90);
+	border: 3dp #ff4a50;
+}
+
+#defaults
+{
+	position: absolute;
+	right: 36dp;
+	top: 24dp;
+	min-width: 160dp;
+	height: 54dp;
+	line-height: 54dp;
+	font-size: 22dp;
 }
 
 #hands
 {
 	display: flex;
-	margin-bottom: 26dp;
+	margin-top: -6dp;
+	margin-bottom: 14dp;
 }
 
 .hand
 {
 	flex: 1 1 0;
-	margin-right: 34dp;
+}
+
+.hand:first-child
+{
+	margin-right: 36dp;
 }
 
 .htitle
 {
 	display: block;
-	padding-bottom: 12dp;
+	height: 42dp;
+	line-height: 36dp;
 	font-weight: 600;
 	font-size: 26dp;
 	color: #f2f2f2;
@@ -276,15 +321,38 @@ button.item.on:hover
 .key
 {
 	display: flex;
-	min-height: 74dp;
-	padding: 10dp 0;
+	align-items: center;
+	height: 55dp;
+	margin-bottom: 5dp;
+	padding: 0 14dp 0 8dp;
 	box-sizing: border-box;
-	border-top: 1dp #2e2e33;
+	background-color: #1c1c20;
+	border: 1dp #2e2e33;
+}
+
+.key:hover
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+}
+
+.key.fixed, .key.fixed:hover
+{
+	background-color: transparent;
+	border-color: transparent;
+}
+
+.ico
+{
+	width: 44dp;
+	height: 44dp;
+	margin-right: 14dp;
+	vertical-align: middle;
 }
 
 .k
 {
-	flex: 0 0 205dp;
+	flex: 0 0 168dp;
 	font-weight: 600;
 	line-height: 28dp;
 	color: #f2f2f2;
@@ -294,16 +362,65 @@ button.item.on:hover
 {
 	flex: 1 1 0;
 	line-height: 28dp;
-	color: #c2c2c8;
+	text-align: right;
+	white-space: nowrap;
+	color: #d2d2d8;
+}
+
+.key:hover .d
+{
+	color: #ffffff;
+}
+
+/* the actions a control can have */
+#acts
+{
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	padding-top: 12dp;
+}
+
+#acts button
+{
+	width: 548dp;
+	height: 66dp;
+	line-height: 66dp;
+	margin: 0 0 10dp 0;
+	padding: 0 22dp;
+	box-sizing: border-box;
+	text-align: left;
+	font-size: 25dp;
+}
+
+#acts button.on
+{
+	background-color: #2f2f35;
+	border-color: #8a8a92;
+}
+
+#acts button:hover, button.back:hover, #defaults:hover
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+	color: #ffffff;
+}
+
+button.back
+{
+	width: 220dp;
+	height: 60dp;
+	line-height: 60dp;
+	margin: 6dp 0 0 0;
+	font-size: 23dp;
 }
 
 .more
 {
 	display: block;
-	padding-bottom: 14dp;
-	line-height: 32dp;
-	font-size: 22dp;
-	color: #c2c2c8;
+	line-height: 28dp;
+	font-size: 19dp;
+	color: #b2b2ba;
 }
 
 .more strong

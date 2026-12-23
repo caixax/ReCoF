@@ -306,6 +306,9 @@ static char							s_szRcRmlBrowserDo[8];	// play, load or back, run by RcRml_Fra
 // opens it in a level, over the paused game. The data model "vr" has:
 //   ingame, page, version		where it is, the part that shows (main, settings, controls), ReCoF's version
 //   the rc_vr_ settings		by their name without rc_vr_ (s_pszRcRmlVrCvars)
+//   bind_<control>, hot, binding, bound		B637: the title of what a control does (rc_vr_bind_*), the control the laser is
+//								on, the one that gets another action (page "bind") and what it does now;  actions: id and title of each
+//   hover( control ), pick( control ), bindto( action ), defaults()	the Controls page
 //   act( name )				a button (RcRml_VrDo);  show( page );  set( name, value );  step( name, by, min, max )
 //-----------------------------------------------------------------------------
 static bool			s_bRcRmlVr;			// ReCoF's page that shows is the VR menu
@@ -330,11 +333,73 @@ static void RcRml_VrSet( const Rml::String &name, float value )
 	}
 }
 
+// B637: the Controls page
+struct RcRmlVrAct_t
+{
+	Rml::String id, title;
+};
+static Rml::Vector<RcRmlVrAct_t> s_RcRmlVrActs;
+static Rml::String s_RcRmlVrHot, s_RcRmlVrBinding;
+
+static void RcRml_VrBindModel( Rml::DataModelConstructor &model )
+{
+	if ( auto e = model.RegisterStruct<RcRmlVrAct_t>() )
+	{
+		e.RegisterMember( "id", &RcRmlVrAct_t::id );
+		e.RegisterMember( "title", &RcRmlVrAct_t::title );
+	}
+	model.RegisterArray<Rml::Vector<RcRmlVrAct_t>>();
+	s_RcRmlVrActs.clear();
+	for ( int b = 0; RcVR_ActionId( b ); b++ )
+		s_RcRmlVrActs.push_back( { RcVR_ActionId( b ), RcVR_ActionTitle( b ) } );
+	model.Bind( "actions", &s_RcRmlVrActs );
+	for ( int c = 0; RcVR_ControlId( c ); c++ )
+		model.BindFunc( Rml::String( "bind_" ) + RcVR_ControlId( c ), [c]( Rml::Variant &v ) { v = Rml::String( RcVR_ActionTitle( RcVR_Bind( c ) ) ); } );
+	model.Bind( "hot", &s_RcRmlVrHot );
+	model.Bind( "binding", &s_RcRmlVrBinding );
+	model.BindFunc( "bound", []( Rml::Variant &v )
+	{
+		v = Rml::String();
+		for ( int c = 0; RcVR_ControlId( c ); c++ )
+		{
+			if ( s_RcRmlVrBinding == RcVR_ControlId( c ) )
+				v = Rml::String( RcVR_ActionId( RcVR_Bind( c ) ) );
+		}
+	} );
+	model.BindEventCallback( "hover", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( !args.empty() )
+			s_RcRmlVrHot = args[0].Get<Rml::String>();
+	} );
+	model.BindEventCallback( "pick", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( args.empty() )
+			return;
+		s_RcRmlVrBinding = s_RcRmlVrHot = args[0].Get<Rml::String>();
+		s_RcRmlVrPage = "bind";
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	} );
+	model.BindEventCallback( "bindto", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( args.empty() || s_RcRmlVrBinding.empty() )
+			return;
+		RcVR_SetBind( s_RcRmlVrBinding.c_str(), args[0].Get<Rml::String>().c_str() );
+		s_RcRmlVrPage = "controls";
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	} );
+	model.BindEventCallback( "defaults", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & )
+	{
+		RcVR_SetBind( NULL, NULL );
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	} );
+}
+
 static void RcRml_VrModel( Rml::Context *ctx )
 {
 	Rml::DataModelConstructor model = ctx->CreateDataModel( "vr" );
 	if ( !model )
 		return;
+	RcRml_VrBindModel( model );
 	model.BindFunc( "ingame", []( Rml::Variant &v ) { v = s_bRcRmlVrGame; } );
 	model.BindFunc( "page", []( Rml::Variant &v ) { v = s_RcRmlVrPage; } );
 	model.BindFunc( "version", []( Rml::Variant &v ) { v = Rml::String( RECOF_VERSION ); } );
@@ -1374,7 +1439,7 @@ bool RcRml_VrBack( void )
 	}
 	if ( s_RcRmlVrPage != "main" )
 	{
-		s_RcRmlVrPage = "main";
+		s_RcRmlVrPage = s_RcRmlVrPage == "bind" ? "controls" : "main";
 		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
 	}
 	else if ( s_bRcRmlVrGame )

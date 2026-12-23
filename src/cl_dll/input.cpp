@@ -913,6 +913,11 @@ void IN_InventoryDown(void)
 
 void IN_InventoryUp(void) {KeyUp(&in_inventory);}
 
+int RcIN_InventoryOpen( void )	// B637: rc_vr.cpp
+{
+	return gViewPort && gViewPort->m_pRECBInventory_guess && gViewPort->m_pRECBInventory_guess->isVisible();
+}
+
 void IN_ObjectivesDown(void)
 {
 	char szText[256];

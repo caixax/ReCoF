@@ -116,6 +116,7 @@ The decompilation's own notes (how each compiler was identified, the source work
 - **IlyaTsyganov** wrote the Cry of Fear LiveSplit script, whose timing rules ReCoF's run timer follows.
 - **Discord** made discord-rpc, and **Tencent and Milo Yip** made RapidJSON; both are MIT and come in as submodules.
 - **The Inter Project Authors** made Inter, the menus' font, under the SIL Open Font License 1.1; GameUI.dll carries a subset of it ([src/gameui/fonts](src/gameui/fonts)).
+- **Meta** drew the controllers on the VR menu's Controls page (its controller art), under the terms beside the picture in `cryoffear/resource/rml/vr`.
 - **Red Hat and Google** made Liberation Sans (from Google's Arimo), the font of the smooth HUD text, under the SIL Open Font License 1.1; it ships unchanged with its licence in `cryoffear/resource/rml/fonts`.
 
 ## License

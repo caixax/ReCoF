@@ -171,7 +171,34 @@ int main( int argc, char **argv )
 		model.BindFunc( "ingame", []( Rml::Variant &v ) { v = getenv( "RC_VR_INGAME" ) != NULL; } );
 		model.BindFunc( "page", []( Rml::Variant &v ) { v = Rml::String( getenv( "RC_VR_PAGE" ) ? getenv( "RC_VR_PAGE" ) : "main" ); } );
 		model.BindFunc( "version", []( Rml::Variant &v ) { v = Rml::String( "0.0.0" ); } );
-		for ( const char *ev : { "act", "show", "set", "step" } )
+		// B637: the Controls page (rc_vr.cpp has the lists); RC_VR_HOT is the control the laser is on
+		struct Act { Rml::String id, title; };
+		static Rml::Vector<Act> s_Acts;
+		static const char *rgAct[][2] = { { "attack", "Fire" }, { "attack2", "Aim, second attack" }, { "attack3", "Third attack" }, { "use", "Use, pick up" },
+			{ "reload", "Reload" }, { "jump", "Jump" }, { "duck", "Crouch" }, { "sprint", "Sprint" }, { "dodge", "Dodge" }, { "inventory", "Inventory" },
+			{ "objectives", "Current objective" }, { "toggle", "Weapon's other function" }, { "nextslot", "Next quick slot" }, { "slot1", "Quick slot 1" },
+			{ "slot2", "Quick slot 2" }, { "slot3", "Quick slot 3" }, { "flashlight", "Flashlight in co-op" }, { "menu", "This menu" }, { "none", "Nothing" } };
+		static const char *rgBind[][2] = { { "lt", "Aim, second attack" }, { "lg", "Dodge" }, { "x", "Inventory" }, { "y", "This menu" }, { "ls", "Sprint" },
+			{ "rt", "Fire" }, { "rg", "Use, pick up" }, { "a", "Reload" }, { "b", "Next quick slot" }, { "rs", "Weapon's other function" }, { "ru", "Jump" }, { "rd", "Crouch" } };
+		if ( auto e = model.RegisterStruct<Act>() )
+		{
+			e.RegisterMember( "id", &Act::id );
+			e.RegisterMember( "title", &Act::title );
+		}
+		model.RegisterArray<Rml::Vector<Act>>();
+		for ( const auto &a : rgAct )
+			s_Acts.push_back( { a[0], a[1] } );
+		model.Bind( "actions", &s_Acts );
+		for ( const auto &b : rgBind )
+		{
+			const Rml::String title = b[1];
+			model.BindFunc( Rml::String( "bind_" ) + b[0], [title]( Rml::Variant &v ) { v = title; } );
+		}
+		static const Rml::String s_Hot = getenv( "RC_VR_HOT" ) ? getenv( "RC_VR_HOT" ) : "";
+		model.BindFunc( "hot", []( Rml::Variant &v ) { v = s_Hot; } );
+		model.BindFunc( "binding", []( Rml::Variant &v ) { v = s_Hot; } );
+		model.BindFunc( "bound", []( Rml::Variant &v ) { v = Rml::String( "reload" ); } );
+		for ( const char *ev : { "act", "show", "set", "step", "hover", "pick", "bindto", "defaults" } )
 			model.BindEventCallback( ev, []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) {} );
 	}
 

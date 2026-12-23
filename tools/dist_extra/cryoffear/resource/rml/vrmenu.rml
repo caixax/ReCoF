@@ -7,7 +7,7 @@
 </head>
 <!-- ReCoF VR (B633): the menu in a headset, on the main menu and, with ingame, over a paused level. The data model "vr"
      (src/cl_dll/rc_rml.cpp) has the rc_vr_ settings by their name without rc_vr_, and the events act, show, set and
-     step. What is black here is see-through in the headset: the street or the level shows between the panels. -->
+     step, and for the controls (B637) hover, pick, bindto and defaults. What is black here is see-through in the headset: the street or the level shows between the panels. -->
 <body data-model="vr">
 	<div id="menu">
 		<img id="logo" src="/gfx/vgui/menu_logo.tga"/>
@@ -24,7 +24,7 @@
 		</div>
 		<div class="gap"></div>
 		<button class="item" data-class-on="page == 'settings'" data-event-click="show(page == 'settings' ? 'main' : 'settings')">VR settings</button>
-		<button class="item" data-class-on="page == 'controls'" data-event-click="show(page == 'controls' ? 'main' : 'controls')">Controls</button>
+		<button class="item" data-class-on="page == 'controls' || page == 'bind'" data-event-click="show(page == 'controls' ? 'main' : 'controls')">Controls</button>
 		<button class="item" data-event-click="act('options')">Game options</button>
 		<div class="gap"></div>
 		<div class="small" data-if="!ingame">
@@ -66,27 +66,49 @@
 	<div class="side" data-if="page == 'controls'">
 		<div class="head">Controls</div>
 		<div class="pad">
+			<div id="art"><img src="vr/controllers.png"/>
+				<div class="spot" data-if="hot == 'ls'" style="left: 70dp; top: 3dp; width: 38dp; height: 38dp; border-radius: 19dp;"></div>
+				<div class="spot" data-if="hot == 'x'" style="left: 68dp; top: 40dp; width: 28dp; height: 28dp; border-radius: 15dp;"></div>
+				<div class="spot" data-if="hot == 'y'" style="left: 101dp; top: 26dp; width: 28dp; height: 28dp; border-radius: 15dp;"></div>
+				<div class="spot" data-if="hot == 'lt'" style="left: 149dp; top: 57dp; width: 35dp; height: 35dp; border-radius: 17dp;"></div>
+				<div class="spot" data-if="hot == 'lg'" style="left: 54dp; top: 103dp; width: 57dp; height: 57dp; border-radius: 28dp;"></div>
+				<div class="spot" data-if="hot == 'rs' || hot == 'ru' || hot == 'rd'" style="left: 267dp; top: 3dp; width: 38dp; height: 38dp; border-radius: 19dp;"></div>
+				<div class="spot" data-if="hot == 'a'" style="left: 279dp; top: 40dp; width: 28dp; height: 28dp; border-radius: 15dp;"></div>
+				<div class="spot" data-if="hot == 'b'" style="left: 248dp; top: 26dp; width: 28dp; height: 28dp; border-radius: 15dp;"></div>
+				<div class="spot" data-if="hot == 'rt'" style="left: 192dp; top: 57dp; width: 35dp; height: 35dp; border-radius: 17dp;"></div>
+				<div class="spot" data-if="hot == 'rg'" style="left: 266dp; top: 103dp; width: 57dp; height: 57dp; border-radius: 28dp;"></div>
+			</div>
+			<button id="defaults" data-event-click="defaults()">Defaults</button>
 			<div id="hands">
 				<div class="hand"><div class="htitle">Left hand</div>
-					<div class="key"><span class="k">Stick</span><span class="d">Walk</span></div>
-					<div class="key"><span class="k">Stick click</span><span class="d">Sprint, held</span></div>
-					<div class="key"><span class="k">Trigger</span><span class="d">Aim down the sights, second attack</span></div>
-					<div class="key"><span class="k">Grip</span><span class="d">Dodge; hold the gun with both hands</span></div>
-					<div class="key"><span class="k">X</span><span class="d">Inventory</span></div>
-					<div class="key"><span class="k">Y</span><span class="d">This menu</span></div>
+					<div class="key fixed"><img class="ico" src="vr/walk.png"/><span class="k">Stick</span><span class="d">Walk</span></div>
+					<div class="key" data-event-mouseover="hover('ls')" data-event-click="pick('ls')"><img class="ico" src="vr/ls.png"/><span class="k">Stick click</span><span class="d">{{ bind_ls }}</span></div>
+					<div class="key" data-event-mouseover="hover('lt')" data-event-click="pick('lt')"><img class="ico" src="vr/lt.png"/><span class="k">Trigger</span><span class="d">{{ bind_lt }}</span></div>
+					<div class="key" data-event-mouseover="hover('lg')" data-event-click="pick('lg')"><img class="ico" src="vr/lg.png"/><span class="k">Grip</span><span class="d">{{ bind_lg }}</span></div>
+					<div class="key" data-event-mouseover="hover('x')" data-event-click="pick('x')"><img class="ico" src="vr/x.png"/><span class="k">X</span><span class="d">{{ bind_x }}</span></div>
+					<div class="key" data-event-mouseover="hover('y')" data-event-click="pick('y')"><img class="ico" src="vr/y.png"/><span class="k">Y</span><span class="d">{{ bind_y }}</span></div>
 				</div>
 				<div class="hand"><div class="htitle">Right hand</div>
-					<div class="key"><span class="k">Stick left, right</span><span class="d">Turn</span></div>
-					<div class="key"><span class="k">Stick up, down</span><span class="d">Jump, crouch</span></div>
-					<div class="key"><span class="k">Trigger</span><span class="d">Fire; swing the hand with a melee weapon</span></div>
-					<div class="key"><span class="k">Grip</span><span class="d">Use; take the weapon of a holster</span></div>
-					<div class="key"><span class="k">A</span><span class="d">Reload; held in a cutscene, skip it</span></div>
-					<div class="key"><span class="k">B</span><span class="d">Next quick slot</span></div>
+					<div class="key fixed"><img class="ico" src="vr/turn.png"/><span class="k">Stick to a side</span><span class="d">Turn</span></div>
+					<div class="key" data-event-mouseover="hover('ru')" data-event-click="pick('ru')"><img class="ico" src="vr/ru.png"/><span class="k">Stick up</span><span class="d">{{ bind_ru }}</span></div>
+					<div class="key" data-event-mouseover="hover('rd')" data-event-click="pick('rd')"><img class="ico" src="vr/rd.png"/><span class="k">Stick down</span><span class="d">{{ bind_rd }}</span></div>
+					<div class="key" data-event-mouseover="hover('rs')" data-event-click="pick('rs')"><img class="ico" src="vr/rs.png"/><span class="k">Stick click</span><span class="d">{{ bind_rs }}</span></div>
+					<div class="key" data-event-mouseover="hover('rt')" data-event-click="pick('rt')"><img class="ico" src="vr/rt.png"/><span class="k">Trigger</span><span class="d">{{ bind_rt }}</span></div>
+					<div class="key" data-event-mouseover="hover('rg')" data-event-click="pick('rg')"><img class="ico" src="vr/rg.png"/><span class="k">Grip</span><span class="d">{{ bind_rg }}</span></div>
+					<div class="key" data-event-mouseover="hover('a')" data-event-click="pick('a')"><img class="ico" src="vr/a.png"/><span class="k">A</span><span class="d">{{ bind_a }}</span></div>
+					<div class="key" data-event-mouseover="hover('b')" data-event-click="pick('b')"><img class="ico" src="vr/b.png"/><span class="k">B</span><span class="d">{{ bind_b }}</span></div>
 				</div>
 			</div>
-			<div class="more"><strong>In menus</strong> point with the right hand and press its trigger. The right stick scrolls lists, B or Y goes back.</div>
-			<div class="more"><strong>Holsters</strong> are at the right hip, the left hip and over the right shoulder: quick slots 1, 2 and 3. The controller buzzes when the hand is in one.</div>
+			<div class="more"><strong>Menus</strong>: right trigger clicks, right stick scrolls, B or Y goes back. <strong>Cutscenes</strong>: hold A to skip.</div>
+			<div class="more"><strong>Right grip</strong> at a hip or over the right shoulder takes quick slot 1, 2 or 3. <strong>Left grip</strong> in front of a gun holds it with both hands.</div>
 			<div class="more"><strong>Both grips</strong> held for a second and a half recenter the view.</div>
+		</div>
+	</div>
+	<div class="side" data-if="page == 'bind'">
+		<div class="head"><img class="ico" data-attr-src="'vr/' + binding + '.png'"/>What should it do?</div>
+		<div class="pad">
+			<div id="acts"><button data-for="a : actions" data-class-on="bound == a.id" data-event-click="bindto(a.id)">{{ a.title }}</button></div>
+			<button class="back" data-event-click="show('controls')">Cancel</button>
 		</div>
 	</div>
 </body>

@@ -14,12 +14,14 @@ The HUD and the menus have the window's shape in the headset, so a 16:9 window g
 
 The main menu is on a crossing of the city in the rain, with streets on every side. The game makes that map itself the first time, from your own `cryoffear/maps/c_city.bsp` (`maps/c_game_menu_vr.bsp`, about 15 MB; delete it whenever you like, it is made again). The menu hangs in the street beside you: point with the right hand and press its trigger.
 
-- **VR settings** has the comfort settings, the hands and the picture, without the console. **Controls** says what every button does. **Game options** opens the game's own Options.
+- **VR settings** has the comfort settings, the hands and the picture, without the console. **Controls** shows what every button does and changes it: point at a row to see the button on the controllers, click it and choose what it should do. **Game options** opens the game's own Options.
 - In a level, Y opens the same menu over the paused game: Resume, Load game, Main menu, VR settings, Controls, Game options, Quit.
 - B or Y goes a step back, the right stick scrolls lists, and the right controller buzzes over a button.
 - `rc_vr_menu 0` gives back Cry of Fear's picture menu on its own map, and Escape's menu on Y.
 
 ## Controls (Quest Touch layout)
+
+These are the defaults; the VR menu's Controls page changes what the triggers, the grips, A, B, X, Y, the stick clicks and the right stick up and down do. The left stick always walks and the right one always turns. The game's hints name the controller's button.
 
 | Control | In the game | With a menu, the inventory or the console open |
 |---|---|---|
@@ -33,8 +35,8 @@ The main menu is on a crossing of the city in the rain, with streets on every si
 | Left grip | Dodge; with the left hand in front of the gun, hold it with both hands | |
 | A | Reload; held half a second in a cutscene, skips it | |
 | B | Next quick slot | Back |
-| X | Inventory | Close the inventory |
-| Y | The VR menu, the game paused | Back |
+| X | Inventory | Close the inventory (whichever button has it) |
+| Y | The VR menu, the game paused (Y also when no button has the menu) | Back |
 | Both grips held 1.5 s | Recenter (also `rc_vr_recenter`) | |
 
 Holsters: the right hand at the right hip, the left hip or over the right shoulder, then the right grip, takes quick slot 1, 2 or 3; the controller buzzes when the hand comes into one. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
@@ -69,6 +71,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 | `rc_vr_movehand` | 0 | 1: move towards where the left hand points |
 | `rc_vr_hidearms` | 1 | 0 shows the hands' arms |
 | `rc_vr_handscale` | 1 | The size of the hands and of what they hold (1: a palm of 9.7 cm) |
+| `rc_vr_bind_lt`, `_lg`, `_x`, `_y`, `_ls`, `_rt`, `_rg`, `_a`, `_b`, `_rs`, `_ru`, `_rd` | see Controls | What a control does (left trigger, left grip, X, Y, left stick click, right trigger, right grip, A, B, right stick click, right stick up, right stick down): attack, attack2, attack3, use, reload, jump, duck, sprint, dodge, inventory, objectives, toggle, nextslot, slot1, slot2, slot3, flashlight, menu or none |
 | `rc_vr_lefthand` | 1 | Shows the left hand |
 | `rc_vr_twohand` | 1 | Both hands on the gun with the left grip |
 | `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at |

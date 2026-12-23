@@ -227,13 +227,58 @@ static float		s_flPointerU, s_flPointerV;
 static float		s_rgPointerHit[ 3 ];
 static bool			s_bCursorMode;
 
-// buttons sent as commands
+// B637: what the controllers' buttons do: each control has an archived cvar, rc_vr_bind_<id>, with an action's id
 enum
 {
-	RCVB_ATTACK, RCVB_ATTACK2, RCVB_USE, RCVB_RELOAD, RCVB_JUMP, RCVB_DUCK, RCVB_SPRINT, RCVB_DODGE, RCVB_INVENTORY,
+	RCVC_LT, RCVC_LG, RCVC_X, RCVC_Y, RCVC_LS, RCVC_RT, RCVC_RG, RCVC_A, RCVC_B, RCVC_RS, RCVC_RU, RCVC_RD, RCVC_COUNT
+};
+static const struct { const char *id, *action, *name; } s_rgControls[ RCVC_COUNT ] =
+{
+	{ "lt", "attack2",		"LEFT TRIGGER" },
+	{ "lg", "dodge",		"LEFT GRIP" },
+	{ "x",  "inventory",	"X" },
+	{ "y",  "menu",			"Y" },
+	{ "ls", "sprint",		"LEFT STICK CLICK" },
+	{ "rt", "attack",		"RIGHT TRIGGER" },
+	{ "rg", "use",			"RIGHT GRIP" },
+	{ "a",  "reload",		"A" },
+	{ "b",  "nextslot",		"B" },
+	{ "rs", "toggle",		"RIGHT STICK CLICK" },
+	{ "ru", "jump",			"RIGHT STICK UP" },
+	{ "rd", "duck",			"RIGHT STICK DOWN" },
+};
+static cvar_t		*s_rgpBind[ RCVC_COUNT ];
+static bool			s_rgCtlDown[ RCVC_COUNT ];
+
+// the actions: a command with a + is held with its control, the others run once a press
+enum
+{
+	RCVB_ATTACK, RCVB_ATTACK2, RCVB_ATTACK3, RCVB_USE, RCVB_RELOAD, RCVB_JUMP, RCVB_DUCK, RCVB_SPRINT, RCVB_DODGE,
+	RCVB_INVENTORY, RCVB_OBJECTIVES, RCVB_TOGGLE, RCVB_NEXTSLOT, RCVB_SLOT1, RCVB_SLOT2, RCVB_SLOT3, RCVB_FLASHLIGHT, RCVB_MENU, RCVB_NONE,
 	RCVB_COUNT
 };
-static const char *s_rgButtonCmd[ RCVB_COUNT ] = { "attack", "attack2", "use", "reload", "jump", "duck", "sprint", "dodge", "inventory" };
+static const struct { const char *id, *title, *cmd; } s_rgActions[ RCVB_COUNT ] =
+{
+	{ "attack",		"Fire",						"+attack" },
+	{ "attack2",	"Aim, second attack",		"+attack2" },
+	{ "attack3",	"Third attack",				"+attack3" },
+	{ "use",		"Use, pick up",				"+use" },
+	{ "reload",		"Reload",					"+reload" },
+	{ "jump",		"Jump",						"+jump" },
+	{ "duck",		"Crouch",					"+duck" },
+	{ "sprint",		"Sprint",					"+sprint" },
+	{ "dodge",		"Dodge",					"+dodge" },
+	{ "inventory",	"Inventory",				"+inventory" },
+	{ "objectives",	"Current objective",		"+objectives" },
+	{ "toggle",		"Weapon's other function",	"weapontoggle" },
+	{ "nextslot",	"Next quick slot",			"" },
+	{ "slot1",		"Quick slot 1",				"quicksel 1" },
+	{ "slot2",		"Quick slot 2",				"quicksel 2" },
+	{ "slot3",		"Quick slot 3",				"quicksel 3" },
+	{ "flashlight",	"Flashlight in co-op",		"flashlight" },
+	{ "menu",		"This menu",				"" },
+	{ "none",		"Nothing",					"" },
+};
 static bool			s_rgButtonDown[ RCVB_COUNT ];
 static bool			s_bTurnLatch;
 static bool			s_bMouseDown;
@@ -248,6 +293,7 @@ extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
 extern int g_iHeadShieldType_guess;				// StudioModelRenderer.cpp
 extern cl_entity_t g_HeadShieldEnt;
+int RcIN_InventoryOpen( void );					// input.cpp
 int RcIN_MouseFree( void );						// inputw32.cpp: the menus or a panel have the mouse
 
 // ------------------------------------------------------------------------------------------------------------
@@ -425,6 +471,12 @@ bool RcVR_Init( void )
 	rc_vr_handscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handscale", "1", FCVAR_ARCHIVE );
 	rc_vr_roomscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_roomscale", "1", FCVAR_ARCHIVE );
 	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
+	for ( int c = 0; c < RCVC_COUNT; c++ )
+	{
+		static char s_rgszBind[ RCVC_COUNT ][ 24 ];
+		_snprintf( s_rgszBind[ c ], sizeof( s_rgszBind[ c ] ) - 1, "rc_vr_bind_%s", s_rgControls[ c ].id );
+		s_rgpBind[ c ] = gEngfuncs.pfnRegisterVariable( s_rgszBind[ c ], (char *)s_rgControls[ c ].action, FCVAR_ARCHIVE );
+	}
 	rc_vr_debug			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_debug", "0", 0 );
 	gEngfuncs.pfnAddCommand( (char *)"rc_vr_recenter", RcVrRecentre_f );
 	gEngfuncs.pfnAddCommand( (char *)"rc_vr_info", RcVrInfo_f );
@@ -1754,7 +1806,7 @@ static void RcVrButton( int b, bool down )
 		return;
 	s_rgButtonDown[ b ] = down;
 	char cmd[ 32 ];
-	_snprintf( cmd, sizeof( cmd ), "%c%s\n", down ? '+' : '-', s_rgButtonCmd[ b ] );
+	_snprintf( cmd, sizeof( cmd ), "%c%s\n", down ? '+' : '-', s_rgActions[ b ].cmd + 1 );
 	cmd[ sizeof( cmd ) - 1 ] = 0;
 	gEngfuncs.pfnClientCmd( cmd );
 }
@@ -1763,6 +1815,72 @@ static void RcVrReleaseButtons( void )
 {
 	for ( int b = 0; b < RCVB_COUNT; b++ )
 		RcVrButton( b, false );
+	// a control still held when the game takes over again is no new press
+	for ( int c = 0; c < RCVC_COUNT; c++ )
+		s_rgCtlDown[ c ] = true;
+}
+
+// B637: the controls' actions, for the game, the VR menu's Controls page (rc_rml.cpp) and the hints (hud.cpp)
+int RcVR_Bind( int c )
+{
+	const char *psz = s_rgpBind[ c ] ? s_rgpBind[ c ]->string : s_rgControls[ c ].action;
+	for ( int b = 0; b < RCVB_COUNT; b++ )
+	{
+		if ( !_stricmp( psz, s_rgActions[ b ].id ) )
+			return b;
+	}
+	return RCVB_NONE;
+}
+
+const char *RcVR_ControlId( int c )
+{
+	return c >= 0 && c < RCVC_COUNT ? s_rgControls[ c ].id : NULL;
+}
+
+const char *RcVR_ActionId( int b )
+{
+	return b >= 0 && b < RCVB_COUNT ? s_rgActions[ b ].id : NULL;
+}
+
+const char *RcVR_ActionTitle( int b )
+{
+	return b >= 0 && b < RCVB_COUNT ? s_rgActions[ b ].title : "";
+}
+
+void RcVR_SetBind( const char *pszControl, const char *pszAction )
+{
+	for ( int c = 0; c < RCVC_COUNT; c++ )
+	{
+		if ( pszControl && strcmp( pszControl, s_rgControls[ c ].id ) )
+			continue;
+		for ( int b = 0; b < RCVB_COUNT; b++ )
+		{
+			if ( strcmp( pszAction ? pszAction : s_rgControls[ c ].action, s_rgActions[ b ].id ) )
+				continue;
+			char cmd[ 64 ];
+			_snprintf( cmd, sizeof( cmd ), "rc_vr_bind_%s %s\n", s_rgControls[ c ].id, s_rgActions[ b ].id );
+			cmd[ sizeof( cmd ) - 1 ] = 0;
+			gEngfuncs.pfnClientCmd( cmd );
+		}
+	}
+}
+
+const char *RcVR_KeyName( const char *pszCommand )
+{
+	if ( !s_bActive || !pszCommand )
+		return NULL;
+	static const char *rgWalk[] = { "+forward", "+back", "+moveleft", "+moveright" };
+	for ( int i = 0; i < 4; i++ )
+	{
+		if ( !_stricmp( pszCommand, rgWalk[ i ] ) )
+			return "LEFT STICK";
+	}
+	for ( int c = 0; c < RCVC_COUNT; c++ )
+	{
+		if ( !_stricmp( pszCommand, s_rgActions[ RcVR_Bind( c ) ].cmd ) )
+			return s_rgControls[ c ].name;
+	}
+	return NULL;
 }
 
 static void RcVrKey( WPARAM vk )
@@ -1793,6 +1911,26 @@ static void RcVrPollEvents( void )
 			return;
 		}
 	}
+}
+
+static bool RcVrControl( int c, const vr::VRControllerState_t &l, const vr::VRControllerState_t &r )
+{
+	const vr::VRControllerState_t &st = c >= RCVC_RT ? r : l;
+	switch ( c )
+	{
+	case RCVC_LT: case RCVC_RT:
+		return st.rAxis[ 1 ].x > 0.6f;
+	case RCVC_LG: case RCVC_RG:
+		return ( st.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_Grip ) ) != 0;
+	case RCVC_X: case RCVC_A:
+		return ( st.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_A ) ) != 0;
+	case RCVC_Y: case RCVC_B:
+		return ( st.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_ApplicationMenu ) ) != 0;
+	case RCVC_LS: case RCVC_RS:
+		return ( st.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_SteamVR_Touchpad ) ) != 0;
+	}
+	// the right stick up or down, not while it turns
+	return fabsf( st.rAxis[ 0 ].x ) < 0.5f && ( c == RCVC_RU ? st.rAxis[ 0 ].y > 0.75f : st.rAxis[ 0 ].y < -0.75f );
 }
 
 static bool s_bInputThisFrame;	// CL_CreateMove read the controllers this frame
@@ -1859,7 +1997,17 @@ static void RcVrPointerInput( void )
 	bool bTrigger = R.state.rAxis[ 1 ].x > 0.6f;
 	if ( s_bPointerOnScreen || !bTrigger )
 		RcVrMouse( bTrigger );
-	if ( ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) ) ||
+
+	// B637: the inventory's button closes it (the trigger clicks, the stick scrolls)
+	bool bInventory = false;
+	for ( int c = 0; c < RCVC_RU; c++ )
+	{
+		if ( c != RCVC_RT && RcVR_Bind( c ) == RCVB_INVENTORY && RcVrControl( c, L.state, R.state ) && !RcVrControl( c, L.old, R.old ) )
+			bInventory = true;
+	}
+	if ( bInventory && RcIN_InventoryOpen() && !RcVrGameUIVisible() && !RcRml_VrVisible() )
+		gEngfuncs.pfnClientCmd( (char *)"+inventory\n-inventory\n" );
+	else if ( ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) ) ||
 		( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) ) )
 	{
 		// B633: one of ReCoF's pages goes a step back itself; Escape would bring the game's own menu over it
@@ -1990,8 +2138,6 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		// a menu, the console or a panel (the inventory) has the mouse: the right hand points and clicks
 		RcVrReleaseButtons();
 		RcVrPointerInput();
-		if ( RcVrPressed( L, vr::k_EButton_A ) && !RcVrWasPressed( L, vr::k_EButton_A ) && !RcRml_VrVisible() && !RcVrMenu_Level() )
-			gEngfuncs.pfnClientCmd( (char *)"+inventory\n-inventory\n" );
 		s_bAnglesSet = false;
 		return;
 	}
@@ -1999,15 +2145,6 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	// B630: the click that closed the menu or loaded the save lets the mouse button go here: only the pointer posted the
 	// release, so a trigger still down as the game took over left MOUSE1 held, and the weapon fired without end
 	RcVrMouse( false );
-
-	// Y: the game menu
-	if ( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) )
-	{
-		if ( RcVrMenu_On() )
-			RcRml_VrMenuGame();	// B633
-		else
-			RcVrKey( VK_ESCAPE );
-	}
 
 	// a hit buzzes both hands, longer for more damage
 	static int s_iLastHealth = -1;
@@ -2052,12 +2189,6 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		bSwing = now < s_flSwingUntil;
 	}
 
-	// buttons
-	bool bFire = R.state.rAxis[ 1 ].x > 0.6f;
-	if ( bFire && !s_rgButtonDown[ RCVB_ATTACK ] && R.valid )
-		s_pSystem->TriggerHapticPulse( R.index, 0, 2000 );
-	RcVrButton( RCVB_ATTACK, bFire || bSwing );
-	RcVrButton( RCVB_ATTACK2, L.state.rAxis[ 1 ].x > 0.6f );
 	// the right grip in a holster takes its quick slot (a buzz when the hand comes into one); elsewhere it uses
 	static int s_iLastZone;
 	static bool s_bGripHolster;
@@ -2077,14 +2208,6 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 	if ( !bGrip )
 		s_bGripHolster = false;
-	RcVrButton( RCVB_USE, bGrip && !s_bGripHolster );
-	RcVrButton( RCVB_RELOAD, RcVrPressed( R, vr::k_EButton_A ) && !s_bSkipLatch );
-	RcVrButton( RCVB_DODGE, RcVrPressed( L, vr::k_EButton_Grip ) && !RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand );
-	RcVrButton( RCVB_SPRINT, RcVrPressed( L, vr::k_EButton_SteamVR_Touchpad ) );
-	RcVrButton( RCVB_INVENTORY, RcVrPressed( L, vr::k_EButton_A ) );
-	bool bStraight = fabsf( R.state.rAxis[ 0 ].x ) < 0.5f;	// not while the stick turns
-	RcVrButton( RCVB_JUMP, bStraight && R.state.rAxis[ 0 ].y > 0.75f );
-
 	// crouching for real crouches the player: the head 20 units (about half a metre) under where it was at the last
 	// recentre, standing again over 12
 	if ( rc_vr_physcrouch->value && RcVrHmdValid() && s_bOwnView )
@@ -2097,20 +2220,62 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 	else
 		s_bPhysCrouch = false;
-	RcVrButton( RCVB_DUCK, ( bStraight && R.state.rAxis[ 0 ].y < -0.75f ) || s_bPhysCrouch );
 
-	// B: the next quick slot
-	if ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) )
+	// B637: the buttons, as the player has them (rc_vr_bind_*). Without a button for the menu, Y opens it
+	bool rgHeld[ RCVB_COUNT ] = { false }, rgPress[ RCVB_COUNT ] = { false };
+	bool bMenuBound = false;
+	for ( int c = 0; c < RCVC_COUNT; c++ )
+		bMenuBound |= RcVR_Bind( c ) == RCVB_MENU;
+	for ( int c = 0; c < RCVC_COUNT; c++ )
 	{
-		s_iQuickSlot = s_iQuickSlot % 3 + 1;
-		char sz[ 32 ];
-		_snprintf( sz, sizeof( sz ), "quicksel %d\n", s_iQuickSlot );
-		sz[ sizeof( sz ) - 1 ] = 0;
-		gEngfuncs.pfnClientCmd( sz );
+		bool bDown = RcVrControl( c, L.state, R.state );
+		if ( c == RCVC_LG )
+			bDown = bDown && !RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand;	// with both grips: recentre
+		else if ( c == RCVC_RG )
+			bDown = bDown && !s_bGripHolster;
+		else if ( c == RCVC_A )
+			bDown = bDown && !s_bSkipLatch;
+		int act = c == RCVC_Y && !bMenuBound ? RCVB_MENU : RcVR_Bind( c );
+		if ( bDown )
+		{
+			rgHeld[ act ] = true;
+			if ( !s_rgCtlDown[ c ] )
+				rgPress[ act ] = true;
+		}
+		s_rgCtlDown[ c ] = bDown;
 	}
-	// right stick click: the weapon's other function
-	if ( RcVrPressed( R, vr::k_EButton_SteamVR_Touchpad ) && !RcVrWasPressed( R, vr::k_EButton_SteamVR_Touchpad ) )
-		gEngfuncs.pfnClientCmd( (char *)"weapontoggle\n" );
+	if ( rgHeld[ RCVB_ATTACK ] && !s_rgButtonDown[ RCVB_ATTACK ] && R.valid )
+		s_pSystem->TriggerHapticPulse( R.index, 0, 2000 );
+	rgHeld[ RCVB_ATTACK ] |= bSwing;
+	rgHeld[ RCVB_DUCK ] |= s_bPhysCrouch;
+	for ( int act = 0; act < RCVB_COUNT; act++ )
+	{
+		if ( s_rgActions[ act ].cmd[ 0 ] == '+' )
+		{
+			RcVrButton( act, rgHeld[ act ] );
+			continue;
+		}
+		if ( !rgPress[ act ] )
+			continue;
+		if ( act == RCVB_MENU )
+		{
+			if ( RcVrMenu_On() )
+				RcRml_VrMenuGame();	// B633
+			else
+				RcVrKey( VK_ESCAPE );
+			continue;
+		}
+		int slot = act;
+		if ( act == RCVB_NEXTSLOT )
+			slot = RCVB_SLOT1 + s_iQuickSlot % 3;
+		if ( slot >= RCVB_SLOT1 && slot <= RCVB_SLOT3 )
+			s_iQuickSlot = slot - RCVB_SLOT1 + 1;
+		char cmd[ 32 ];
+		_snprintf( cmd, sizeof( cmd ), "%s\n", s_rgActions[ slot ].cmd );
+		cmd[ sizeof( cmd ) - 1 ] = 0;
+		if ( cmd[ 0 ] != '\n' )
+			gEngfuncs.pfnClientCmd( cmd );
+	}
 
 	// turning: snap (rc_vr_snapturn degrees) or smooth (rc_vr_snapturn 0, rc_vr_turnspeed degrees a second)
 	float tx = R.state.rAxis[ 0 ].x;
