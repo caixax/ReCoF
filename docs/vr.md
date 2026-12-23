@@ -37,7 +37,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 - The right hand holds the weapon model: its wrist sits on the controller and the arms are folded away. The left controller has its own hand, drawn from the weapon model's left hand, or the flashlight or lantern. Weapon models without a left hand, and empty hands, use Simon's hands from `v_actions.mdl`.
 - Shots leave from the gun in the hand and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
 - The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. With the game menu, its dialogs or the console open, the panel shows the game flat with the menu over it, in a dark room.
-- The weapon models are scaled round the wrist to a real forearm (Cry of Fear's are drawn far bigger than life, for the eye).
+- The weapon models are scaled round the wrist to a real forearm (Cry of Fear's are drawn far bigger than life, for the eye). The fire axe, the sledgehammer, the pickaxe and the shotgun, which are small for their hands, are drawn 1.25 to 1.7 times longer.
 - No screen noise or zoom blur in VR.
 - A button still held when a menu or a panel opens or closes counts only after it is let go (X that closes the inventory does not open it again, the trigger that clicks a menu does not fire).
 - The VR textures take their names from the client's own range, so a level change or a loaded save cannot overwrite them.

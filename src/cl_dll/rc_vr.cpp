@@ -1544,9 +1544,21 @@ static void RcVrScaleHand( struct cl_entity_s *ent, studiohdr_t *hdr, float ( *b
 	if ( len < 2 )
 		return;
 	float s = 0.26f * rc_vr_scale->value * rc_vr_handscale->value / len;
-	if ( s < 0.05f ) s = 0.05f;
+	if ( s < 0.005f ) s = 0.005f;	// B631: the camera's arms are 650 units long (0.015); 0.05 left it three times too big
 	if ( s > 1.5f ) s = 1.5f;
-	if ( fabsf( s - 1 ) < 0.01f )
+
+	// B631: some weapons were made small for their hands (a 39 cm fire axe, a 38 cm sledgehammer, a 74 cm shotgun):
+	// their own bones grow round the middle finger's knuckle, where the handle is held. Not to the full size of a real
+	// one, as the handle gets thicker with it
+	static const struct { const char *name; float k; } rgLonger[] =
+		{ { "v_axe", 1.6f }, { "sledgehammer.mdl", 1.7f }, { "pickaxe", 1.7f }, { "v_shotgun", 1.25f } };
+	float k = 1;
+	for ( int i = 0; i < ARRAYSIZE( rgLonger ) && k == 1; i++ )
+	{
+		if ( ent->model && strstr( ent->model->name, rgLonger[ i ].name ) )
+			k = rgLonger[ i ].k;
+	}
+	if ( fabsf( s - 1 ) < 0.01f && k == 1 )
 		return;
 
 	for ( int b = 0; b < hdr->numbones; b++ )
@@ -1559,6 +1571,27 @@ static void RcVrScaleHand( struct cl_entity_s *ent, studiohdr_t *hdr, float ( *b
 			if ( lighttransform )
 				( *lighttransform )[ b ][ i ][ 3 ] = w[ i ] + s * ( ( *lighttransform )[ b ][ i ][ 3 ] - w[ i ] );
 		}
+	}
+
+	int iGrip = k != 1 ? RcVrBone( hdr, "r_mi1", NULL ) : -1;
+	if ( iGrip >= 0 )
+	{
+		float g[ 3 ] = { ( *bonetransform )[ iGrip ][ 0 ][ 3 ], ( *bonetransform )[ iGrip ][ 1 ][ 3 ], ( *bonetransform )[ iGrip ][ 2 ][ 3 ] };
+		for ( int b = 0; b < hdr->numbones; b++ )
+		{
+			bool bLeft;
+			if ( !_strnicmp( bones[ b ].name, "r_", 2 ) || !_strnicmp( bones[ b ].name, "l_", 2 ) || RcVrArmBone( bones[ b ].name, bLeft ) )
+				continue;
+			for ( int i = 0; i < 3; i++ )
+			{
+				for ( int j = 0; j < 3; j++ )
+					( *bonetransform )[ b ][ i ][ j ] *= k;
+				( *bonetransform )[ b ][ i ][ 3 ] = g[ i ] + k * ( ( *bonetransform )[ b ][ i ][ 3 ] - g[ i ] );
+				if ( lighttransform )
+					( *lighttransform )[ b ][ i ][ 3 ] = g[ i ] + k * ( ( *lighttransform )[ b ][ i ][ 3 ] - g[ i ] );
+			}
+		}
+		s *= sqrtf( k );	// the lighting has one scale for the whole model: between the hand's and the weapon's
 	}
 	s_pScaledEnt = ent;
 	s_flBoneScale = s;
