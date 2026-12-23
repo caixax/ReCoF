@@ -1,0 +1,90 @@
+<rml>
+<head>
+	<title>VR menu</title>
+	<link type="text/rcss" href="rml.rcss"/>
+	<link type="text/rcss" href="recof.rcss"/>
+	<link type="text/rcss" href="vrmenu.rcss"/>
+</head>
+<!-- ReCoF VR (B633): the menu in a headset, on the main menu and, with ingame, over a paused level. The data model "vr"
+     (src/cl_dll/rc_rml.cpp) has the rc_vr_ settings by their name without rc_vr_, and the events act, show, set and
+     step. What is black here is see-through in the headset: the street or the level shows between the panels. -->
+<body data-model="vr">
+	<div id="menu">
+		<img id="logo" src="/gfx/vgui/menu_logo.tga"/>
+		<div data-if="!ingame">
+			<button class="item" data-event-click="act('newgame')">New game</button>
+			<button class="item" data-event-click="act('load')">Load game</button>
+			<button class="item" data-event-click="act('campaigns')">Custom campaigns</button>
+			<button class="item" data-event-click="act('coop')">Story co-op</button>
+		</div>
+		<div data-if="ingame">
+			<button class="item" data-event-click="act('resume')">Resume</button>
+			<button class="item" data-event-click="act('load')">Load game<span class="note">Leaves this game</span></button>
+			<button class="item" data-event-click="act('mainmenu')">Main menu<span class="note">Leaves this game</span></button>
+		</div>
+		<div class="gap"></div>
+		<button class="item" data-class-on="page == 'settings'" data-event-click="show(page == 'settings' ? 'main' : 'settings')">VR settings</button>
+		<button class="item" data-class-on="page == 'controls'" data-event-click="show(page == 'controls' ? 'main' : 'controls')">Controls</button>
+		<button class="item" data-event-click="act('options')">Game options</button>
+		<div class="gap"></div>
+		<div class="small" data-if="!ingame">
+			<button data-event-click="act('achievements')">Achievements</button>
+			<button data-event-click="act('unlockables')">Unlockables</button>
+			<button data-event-click="act('extras')">Extras</button>
+			<button data-event-click="act('language')">Language</button>
+		</div>
+		<button class="item" data-event-click="act('quit')">Quit</button>
+		<div id="version">ReCoF {{ version }}</div>
+	</div>
+	<div class="side" data-if="page == 'settings'">
+		<div class="head">VR settings</div>
+		<div class="scroll">
+			<h2>Comfort</h2>
+			<div class="set"><div class="name">Turning<div class="tip">In steps, or smoothly with the right stick</div></div><div class="ctl"><button data-class-on="snapturn == 30" data-event-click="set('snapturn', 30)">30°</button><button data-class-on="snapturn == 45" data-event-click="set('snapturn', 45)">45°</button><button data-class-on="snapturn == 90" data-event-click="set('snapturn', 90)">90°</button><button data-class-on="snapturn == 0" data-event-click="set('snapturn', 0)">Smooth</button></div></div>
+			<div class="set"><div class="name">Dark edges while moving<div class="tip">Helps against motion sickness</div></div><div class="ctl"><button data-class-on="vignette == 0" data-event-click="set('vignette', 0)">Off</button><button data-class-on="vignette == 0.5" data-event-click="set('vignette', 0.5)">Light</button><button data-class-on="vignette == 1" data-event-click="set('vignette', 1)">Strong</button></div></div>
+			<div class="set"><div class="name">Walk towards</div><div class="ctl"><button data-class-on="movehand == 0" data-event-click="set('movehand', 0)">Where I look</button><button data-class-on="movehand == 1" data-event-click="set('movehand', 1)">My left hand</button></div></div>
+			<div class="set"><div class="name">Crouch by crouching<div class="tip">Off suits playing seated</div></div><div class="ctl"><button data-class-on="physcrouch == 1" data-event-click="set('physcrouch', 1)">On</button><button data-class-on="physcrouch == 0" data-event-click="set('physcrouch', 0)">Off</button></div></div>
+			<div class="set"><div class="name">Straight ahead<div class="tip">Or hold both grips for a second and a half</div></div><div class="ctl"><button class="wide" data-event-click="act('recenter')">Recenter</button></div></div>
+			<h2>Hands</h2>
+			<div class="set"><div class="name">Gun angle<div class="tip">Change it if shots go over or under the controller</div></div><div class="ctl"><button class="sq" data-event-click="step('aimpitch', -5, -30, 80)">-</button><span class="val">{{ aimpitch | format(0) }}°</span><button class="sq" data-event-click="step('aimpitch', 5, -30, 80)">+</button></div></div>
+			<div class="set"><div class="name">Hand size</div><div class="ctl"><button class="sq" data-event-click="step('handscale', -0.1, 0.6, 1.6)">-</button><span class="val">{{ handscale * 100 | format(0) }}%</span><button class="sq" data-event-click="step('handscale', 0.1, 0.6, 1.6)">+</button></div></div>
+			<div class="set"><div class="name">Hold guns with both hands<div class="tip">Left grip with the hand in front of the gun</div></div><div class="ctl"><button data-class-on="twohand == 1" data-event-click="set('twohand', 1)">On</button><button data-class-on="twohand == 0" data-event-click="set('twohand', 0)">Off</button></div></div>
+			<div class="set"><div class="name">Holsters<div class="tip">Quick slots at the hips and over the right shoulder</div></div><div class="ctl"><button data-class-on="holsters == 1" data-event-click="set('holsters', 1)">On</button><button data-class-on="holsters == 0" data-event-click="set('holsters', 0)">Off</button></div></div>
+			<div class="set"><div class="name">Swing to hit<div class="tip">How fast a swing has to be</div></div><div class="ctl"><button data-class-on="swing == 1.6" data-event-click="set('swing', 1.6)">Easy</button><button data-class-on="swing == 2.2" data-event-click="set('swing', 2.2)">Normal</button><button data-class-on="swing == 3" data-event-click="set('swing', 3)">Hard</button><button data-class-on="swing == 0" data-event-click="set('swing', 0)">Off</button></div></div>
+			<h2>Picture</h2>
+			<div class="set"><div class="name">HUD distance</div><div class="ctl"><button class="sq" data-event-click="step('hud_dist', -0.2, 0.8, 4)">-</button><span class="val">{{ hud_dist | format(1) }} m</span><button class="sq" data-event-click="step('hud_dist', 0.2, 0.8, 4)">+</button></div></div>
+			<div class="set"><div class="name">HUD size</div><div class="ctl"><button class="sq" data-event-click="step('hud_width', -0.1, 0.6, 3)">-</button><span class="val">{{ hud_width | format(1) }} m</span><button class="sq" data-event-click="step('hud_width', 0.1, 0.6, 3)">+</button></div></div>
+			<div class="set"><div class="name">Menu distance<div class="tip">Recenter to see it move</div></div><div class="ctl"><button class="sq" data-event-click="step('menu_dist', -0.2, 1, 4)">-</button><span class="val">{{ menu_dist | format(1) }} m</span><button class="sq" data-event-click="step('menu_dist', 0.2, 1, 4)">+</button></div></div>
+			<div class="set"><div class="name">Menu size</div><div class="ctl"><button class="sq" data-event-click="step('menu_width', -0.2, 1.2, 4)">-</button><span class="val">{{ menu_width | format(1) }} m</span><button class="sq" data-event-click="step('menu_width', 0.2, 1.2, 4)">+</button></div></div>
+			<div class="set"><div class="name">Resolution<div class="tip">From the next start; lower it if the game stutters</div></div><div class="ctl"><button data-class-on="renderscale == 0.7" data-event-click="set('renderscale', 0.7)">70%</button><button data-class-on="renderscale == 0.85" data-event-click="set('renderscale', 0.85)">85%</button><button data-class-on="renderscale == 1" data-event-click="set('renderscale', 1)">100%</button><button data-class-on="renderscale == 1.2" data-event-click="set('renderscale', 1.2)">120%</button></div></div>
+			<div class="set"><div class="name">Smooth edges<div class="tip">From the next start</div></div><div class="ctl"><button data-class-on="msaa == 0" data-event-click="set('msaa', 0)">Off</button><button data-class-on="msaa == 2" data-event-click="set('msaa', 2)">2x</button><button data-class-on="msaa == 4" data-event-click="set('msaa', 4)">4x</button></div></div>
+		</div>
+	</div>
+	<div class="side" data-if="page == 'controls'">
+		<div class="head">Controls</div>
+		<div class="pad">
+			<div id="hands">
+				<div class="hand"><div class="htitle">Left hand</div>
+					<div class="key"><span class="k">Stick</span><span class="d">Walk</span></div>
+					<div class="key"><span class="k">Stick click</span><span class="d">Sprint, held</span></div>
+					<div class="key"><span class="k">Trigger</span><span class="d">Aim down the sights, second attack</span></div>
+					<div class="key"><span class="k">Grip</span><span class="d">Dodge; hold the gun with both hands</span></div>
+					<div class="key"><span class="k">X</span><span class="d">Inventory</span></div>
+					<div class="key"><span class="k">Y</span><span class="d">This menu</span></div>
+				</div>
+				<div class="hand"><div class="htitle">Right hand</div>
+					<div class="key"><span class="k">Stick left, right</span><span class="d">Turn</span></div>
+					<div class="key"><span class="k">Stick up, down</span><span class="d">Jump, crouch</span></div>
+					<div class="key"><span class="k">Trigger</span><span class="d">Fire; swing the hand with a melee weapon</span></div>
+					<div class="key"><span class="k">Grip</span><span class="d">Use; take the weapon of a holster</span></div>
+					<div class="key"><span class="k">A</span><span class="d">Reload; held in a cutscene, skip it</span></div>
+					<div class="key"><span class="k">B</span><span class="d">Next quick slot</span></div>
+				</div>
+			</div>
+			<div class="more"><strong>In menus</strong> point with the right hand and press its trigger. The right stick scrolls lists, B or Y goes back.</div>
+			<div class="more"><strong>Holsters</strong> are at the right hip, the left hip and over the right shoulder: quick slots 1, 2 and 3. The controller buzzes when the hand is in one.</div>
+			<div class="more"><strong>Both grips</strong> held for a second and a half recenter the view.</div>
+		</div>
+	</div>
+</body>
+</rml>

@@ -156,6 +156,25 @@ int main( int argc, char **argv )
 		model.BindFunc( "has_saves", []( Rml::Variant &v ) { v = true; } );
 	}
 
+	// B633: the VR menu's model; RC_VR_PAGE (main, settings, controls) and RC_VR_INGAME in the environment pick what shows
+	if ( Rml::DataModelConstructor model = context->CreateDataModel( "vr" ) )
+	{
+		static const struct { const char *name; float value; } rgVr[] = { { "snapturn", 45 }, { "turnspeed", 180 }, { "vignette", 0 },
+			{ "movehand", 0 }, { "physcrouch", 1 }, { "twohand", 1 }, { "holsters", 1 }, { "swing", 2.2f }, { "handshots", 1 }, { "aimpitch", 35 },
+			{ "handscale", 1 }, { "lefthand", 1 }, { "hud_dist", 1.6f }, { "hud_width", 1.5f }, { "menu_dist", 1.8f }, { "menu_width", 2.2f },
+			{ "mirror", 1 }, { "renderscale", 1 }, { "msaa", 4 } };
+		for ( const auto &c : rgVr )
+		{
+			const float value = c.value;
+			model.BindFunc( c.name, [value]( Rml::Variant &v ) { v = value; } );
+		}
+		model.BindFunc( "ingame", []( Rml::Variant &v ) { v = getenv( "RC_VR_INGAME" ) != NULL; } );
+		model.BindFunc( "page", []( Rml::Variant &v ) { v = Rml::String( getenv( "RC_VR_PAGE" ) ? getenv( "RC_VR_PAGE" ) : "main" ); } );
+		model.BindFunc( "version", []( Rml::Variant &v ) { v = Rml::String( "0.0.0" ); } );
+		for ( const char *ev : { "act", "show", "set", "step" } )
+			model.BindEventCallback( ev, []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) {} );
+	}
+
 	// B615: the Custom Campaign browser's model, a few campaigns as the game would list them
 	struct Camp { int index = 0; Rml::String title, author, version, about, icon, thumb; bool saves = false, menu = false; };
 	static Rml::Vector<Camp> s_Camps;

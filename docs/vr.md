@@ -10,6 +10,15 @@ Cry of Fear in a headset through SteamVR, on the `openvr` branch. It only switch
 
 The HUD and the menus have the window's shape in the headset, so a 16:9 window gives a 16:9 screen.
 
+## The menu
+
+The main menu is on a crossing of the city in the rain, with streets on every side. The game makes that map itself the first time, from your own `cryoffear/maps/c_city.bsp` (`maps/c_game_menu_vr.bsp`, about 15 MB; delete it whenever you like, it is made again). The menu hangs in the street beside you: point with the right hand and press its trigger.
+
+- **VR settings** has the comfort settings, the hands and the picture, without the console. **Controls** says what every button does. **Game options** opens the game's own Options.
+- In a level, Y opens the same menu over the paused game: Resume, Load game, Main menu, VR settings, Controls, Game options, Quit.
+- B or Y goes a step back, the right stick scrolls lists, and the right controller buzzes over a button.
+- `rc_vr_menu 0` gives back Cry of Fear's picture menu on its own map, and Escape's menu on Y.
+
 ## Controls (Quest Touch layout)
 
 | Control | In the game | With a menu, the inventory or the console open |
@@ -17,15 +26,15 @@ The HUD and the menus have the window's shape in the headset, so a 16:9 window g
 | Left stick | Move, relative to the head (`rc_vr_movehand 1`: to the left hand) | |
 | Left stick click | Sprint (hold) | |
 | Right stick left or right | Snap turn (`rc_vr_snapturn` degrees; 0 for smooth turning at `rc_vr_turnspeed`) | |
-| Right stick up or down | Jump or crouch | |
+| Right stick up or down | Jump or crouch | Scroll |
 | Right trigger | Fire; a melee weapon also attacks when the right hand swings | Click where the laser points |
 | Left trigger | Secondary attack (aim down the sights) | |
 | Right grip | Use; at a holster, take its quick slot | |
 | Left grip | Dodge; with the left hand in front of the gun, hold it with both hands | |
 | A | Reload; held half a second in a cutscene, skips it | |
-| B | Next quick slot | Back (Escape) |
+| B | Next quick slot | Back |
 | X | Inventory | Close the inventory |
-| Y | Game menu (Escape) | Back (Escape) |
+| Y | The VR menu, the game paused | Back |
 | Both grips held 1.5 s | Recenter (also `rc_vr_recenter`) | |
 
 Holsters: the right hand at the right hip, the left hip or over the right shoulder, then the right grip, takes quick slot 1, 2 or 3; the controller buzzes when the hand comes into one. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
@@ -36,7 +45,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 - The head moves the eyes from where the game puts the player's eye (leaning a little is allowed, walking away from the body is not); a scene's camera turns the world while the head looks round in it.
 - The right hand holds the weapon model: its wrist sits on the controller and the arms are folded away. The left controller has its own hand, drawn from the weapon model's left hand, or the flashlight or lantern. Weapon models without a left hand, and empty hands, use Simon's hands from `v_actions.mdl`.
 - Shots leave from the gun in the hand and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
-- The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. With the game menu, its dialogs or the console open, the panel shows the game flat with the menu over it, in a dark room.
+- The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. The VR menu is glass: the street, or the level, shows between its panels. With the game's own menu, its dialogs or the console open in a level, the panel shows the game flat with the menu over it, in a dark room.
 - The weapon models are scaled round the wrist to a real forearm (Cry of Fear's are drawn far bigger than life, for the eye). The fire axe, the sledgehammer, the pickaxe and the shotgun, which are small for their hands, are drawn 1.25 to 1.7 times longer.
 - No screen noise or zoom blur in VR.
 - A button still held when a menu or a panel opens or closes counts only after it is let go (X that closes the inventory does not open it again, the trigger that clicks a menu does not fire).
@@ -67,6 +76,7 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 | `rc_vr_menu_dist`, `rc_vr_menu_width` | 1.8, 2.2 | The menu panel's |
 | `rc_vr_renderscale` | 1 | The eye size against SteamVR's recommended one (read at start) |
 | `rc_vr_msaa` | 4 | Multisampling samples (read at start; 0 for none) |
+| `rc_vr_menu` | 1 | The VR menu and its street; 0: the game's own menu |
 | `rc_vr_mirror` | 1 | The left eye in the desktop window |
 | `rc_vr_vignette` | 0 | Darkens the edges of the view while the sticks move or turn the player (up to 1) |
 | `rc_vr_debug` | 0 | 1 prints a line a second (frame rate, hands, pointer or game, the right stick, jump and crouch) |

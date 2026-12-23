@@ -36,7 +36,7 @@ static float	s_flFrameFps;
 // the maps that are menus rather than places
 static bool RcDiscordMenuMap( const char *pszMap )
 {
-	static const char *s_pszMenus[] = { "c_game_menu1", "c_loadgame", "c_difficulty_settings", "c_server_settings",
+	static const char *s_pszMenus[] = { "c_game_menu1", "c_game_menu_vr", "c_loadgame", "c_difficulty_settings", "c_server_settings",
 		"c_video_stress_test" };
 
 	for ( int i = 0; i < ARRAYSIZE( s_pszMenus ); i++ )

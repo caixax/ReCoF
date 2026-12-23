@@ -1667,9 +1667,15 @@ void InitInput (void)
 	}
 
 	iMenuMode_guess = 1;
-	gEngfuncs.pfnClientCmd( "map c_game_menu1" );
+	// ReCoF VR (B633): with -vr the menu's map is known only once RcClient_Init started the headset
+	void RcVrMenu_Load( bool bLeave );
+	const bool bRcVr = gEngfuncs.CheckParm( (char *)"-vr", NULL ) || gEngfuncs.CheckParm( (char *)"-openvr", NULL );
+	if ( !bRcVr )
+		gEngfuncs.pfnClientCmd( "map c_game_menu1" );
 
 	RcClient_Init();	// ReCoF: the ReCoF client cvars and commands
+	if ( bRcVr )
+		RcVrMenu_Load( false );
 }
 
 /*

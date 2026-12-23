@@ -635,7 +635,8 @@ void __CmdFunc_To3DMenu_guess( void )
 		return;
 	}
 
-	gEngfuncs.pfnClientCmd( "map c_game_menu1" );
+	void RcVrMenu_Load( bool bLeave );	// ReCoF VR (B633): c_game_menu1, or the headset's menu map
+	RcVrMenu_Load( false );
 	iMenuMode_guess = 2;
 }
 

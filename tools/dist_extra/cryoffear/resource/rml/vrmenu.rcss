@@ -1,0 +1,312 @@
+/* ReCoF VR (B633): the menu in a headset (vrmenu.rml). Large buttons for a laser held in the hand, and panels with nothing
+   behind them: black is see-through (rc_vr.cpp, glass). Sizes in dp, one line of a 1080 line screen */
+
+body
+{
+	background-color: transparent;
+	font-size: 24dp;
+}
+
+button
+{
+	margin-left: 0;
+}
+
+#menu
+{
+	position: absolute;
+	left: 90dp;
+	top: 60dp;
+	width: 520dp;
+	padding: 34dp 30dp 22dp 30dp;
+	box-sizing: border-box;
+	background-color: #121214;
+	border: 1dp #2e2e33;
+}
+
+#logo
+{
+	width: 450dp;
+	height: 58dp;
+	margin: 0 0 26dp 0;
+}
+
+button.item
+{
+	display: block;
+	width: 100%;
+	height: 66dp;
+	line-height: 66dp;
+	margin: 0 0 8dp 0;
+	padding: 0 22dp;
+	box-sizing: border-box;
+	text-align: left;
+	font-size: 27dp;
+	color: #e2e2e4;
+	background-color: #1c1c20;
+	border: 1dp #2e2e33;
+}
+
+button.item:hover
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+	color: #ffffff;
+}
+
+button.item.on
+{
+	background-color: #2f2f35;
+	border-color: #8a8a92;
+}
+
+button.item.on:hover
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+}
+
+.note
+{
+	font-weight: normal;
+	font-size: 19dp;
+	color: #a2a2aa;
+	margin-left: 16dp;
+}
+
+.gap
+{
+	display: block;
+	height: 14dp;
+}
+
+.small
+{
+	display: block;
+	margin-bottom: 8dp;
+}
+
+.small button
+{
+	display: inline-block;
+	width: 224dp;
+	min-width: 0;
+	height: 54dp;
+	line-height: 54dp;
+	margin: 0 0 8dp 0;
+	padding: 0;
+	box-sizing: border-box;
+	font-size: 21dp;
+}
+
+.small button:nth-child(odd)
+{
+	margin-right: 9dp;
+}
+
+.small button:hover
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+}
+
+#version
+{
+	display: block;
+	margin-top: 10dp;
+	font-size: 18dp;
+	color: #8a8a92;
+}
+
+/* the settings and the controls, beside the menu */
+.side
+{
+	position: absolute;
+	left: 640dp;
+	top: 60dp;
+	width: 1190dp;
+	height: 960dp;
+	box-sizing: border-box;
+	background-color: #121214;
+	border: 1dp #2e2e33;
+}
+
+.head
+{
+	display: block;
+	height: 84dp;
+	line-height: 84dp;
+	padding: 0 36dp;
+	font-weight: 600;
+	font-size: 32dp;
+	color: #f2f2f2;
+	background-color: #1c1c1f;
+	border-bottom: 1dp #2e2e33;
+}
+
+.scroll
+{
+	display: block;
+	height: 873dp;
+	padding: 0 22dp 20dp 36dp;
+	box-sizing: border-box;
+	overflow-y: auto;
+}
+
+.side scrollbarvertical
+{
+	width: 26dp;
+}
+
+.side scrollbarvertical sliderbar
+{
+	min-height: 80dp;
+}
+
+.side h2
+{
+	padding: 28dp 0 10dp 0;
+	font-size: 23dp;
+	letter-spacing: 0;
+	color: #e2393f;
+}
+
+.set
+{
+	display: flex;
+	align-items: center;
+	min-height: 78dp;
+	border-bottom: 1dp #26262b;
+}
+
+.name
+{
+	flex: 1 1 0;
+	line-height: 30dp;
+	color: #e2e2e4;
+}
+
+.tip
+{
+	display: block;
+	font-size: 19dp;
+	line-height: 26dp;
+	color: #9a9aa2;
+}
+
+.ctl
+{
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
+.ctl button
+{
+	min-width: 104dp;
+	height: 56dp;
+	line-height: 56dp;
+	margin-left: 8dp;
+	padding: 0 18dp;
+	font-size: 22dp;
+	vertical-align: top;
+}
+
+.ctl button.sq
+{
+	min-width: 62dp;
+	padding: 0;
+	font-size: 30dp;
+}
+
+.ctl button.wide
+{
+	min-width: 220dp;
+}
+
+.ctl button.on
+{
+	background-color: #a5141a;
+	border-color: #c4161c;
+	color: #ffffff;
+}
+
+.ctl button:hover
+{
+	border-color: #d6d6d6;
+}
+
+.val
+{
+	display: inline-block;
+	width: 120dp;
+	margin-left: 8dp;
+	line-height: 58dp;
+	vertical-align: top;
+	text-align: center;
+	color: #f2f2f2;
+}
+
+.pad
+{
+	display: block;
+	padding: 30dp 36dp;
+}
+
+#hands
+{
+	display: flex;
+	margin-bottom: 26dp;
+}
+
+.hand
+{
+	flex: 1 1 0;
+	margin-right: 34dp;
+}
+
+.htitle
+{
+	display: block;
+	padding-bottom: 12dp;
+	font-weight: 600;
+	font-size: 26dp;
+	color: #f2f2f2;
+}
+
+.key
+{
+	display: flex;
+	min-height: 74dp;
+	padding: 10dp 0;
+	box-sizing: border-box;
+	border-top: 1dp #2e2e33;
+}
+
+.k
+{
+	flex: 0 0 205dp;
+	font-weight: 600;
+	line-height: 28dp;
+	color: #f2f2f2;
+}
+
+.d
+{
+	flex: 1 1 0;
+	line-height: 28dp;
+	color: #c2c2c8;
+}
+
+.more
+{
+	display: block;
+	padding-bottom: 14dp;
+	line-height: 32dp;
+	font-size: 22dp;
+	color: #c2c2c8;
+}
+
+.more strong
+{
+	color: #f2f2f2;
+}

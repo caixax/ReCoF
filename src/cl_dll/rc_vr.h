@@ -65,4 +65,22 @@ bool	RcVR_NoEvents( struct cl_entity_s *ent );
 // StudioModelRenderer.cpp, after a model's bones are set up: the weapon model's wrist goes to the controller
 void	RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ] );
 
+// tri.cpp: the pass that only gives the window back for the game menu's drawing (B633): nothing is drawn in it
+bool	RcVR_NullPass( void );
+
+// a short buzz of the right controller, in microseconds (at most 3999): the pointer over a button (B633)
+void	RcVR_Pulse( int us );
+
+// rc_vrmenu.cpp (B633): the main menu's place in a headset
+bool	RcVrMenu_On( void );			// VR, and rc_vr_menu is not 0
+bool	RcVrMenu_Level( void );			// the VR menu's map is loaded
+const char *RcVrMenu_Map( void );		// the main menu's map: the VR one (made if needed), or c_game_menu1
+void	RcVrMenu_Load( bool bLeave );	// loads it; bLeave disconnects first
+void	RcVrMenu_Frame( void );			// HUD_Frame
+
+// rc_rml.cpp (B633): the VR menu's page
+void	RcRml_VrMenuGame( void );		// Y in a level: the page over the paused game, or closed
+bool	RcRml_VrBack( void );			// B or Y with a page open: a step back; false when no page took it
+bool	RcRml_VrVisible( void );		// the page shows
+
 #endif // RC_VR_H

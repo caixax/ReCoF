@@ -151,7 +151,8 @@ void CGameOver::ActionSignal( int cmd )
 
 		if ( iMenuMode_guess )
 		{
-			gEngfuncs.pfnClientCmd( "map c_game_menu1" );
+			void RcVrMenu_Load( bool bLeave );	// ReCoF VR (B633): c_game_menu1, or the headset's menu map
+			RcVrMenu_Load( false );
 			gViewPort->UpdateCursorState();
 		}
 		else

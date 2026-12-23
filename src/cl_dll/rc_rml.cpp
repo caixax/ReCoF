@@ -27,6 +27,7 @@
 #include "SaveLoad_guess.h"
 #include "rc_campaign.h"
 #include "rc_version.h"
+#include "rc_vr.h"
 #include "parsemsg.h"
 #include <shellapi.h>
 
@@ -300,6 +301,85 @@ static void RcRml_BrowserEvent( const char *pszVerb, int n );
 static char							s_szRcRmlBrowserDo[8];	// play, load or back, run by RcRml_Frame
 
 //-----------------------------------------------------------------------------
+// B633: the menu in a headset (rc_vr.cpp, rc_vrmenu.cpp): ReCoF's page resource/rml/vrmenu.rml with large buttons for
+// the laser, the headset's settings and what the controllers do. It takes the picture menu's place on a menu map, and Y
+// opens it in a level, over the paused game. The data model "vr" has:
+//   ingame, page, version		where it is, the part that shows (main, settings, controls), ReCoF's version
+//   the rc_vr_ settings		by their name without rc_vr_ (s_pszRcRmlVrCvars)
+//   act( name )				a button (RcRml_VrDo);  show( page );  set( name, value );  step( name, by, min, max )
+//-----------------------------------------------------------------------------
+static bool			s_bRcRmlVr;			// ReCoF's page that shows is the VR menu
+static bool			s_bRcRmlVrGame;		// opened in a level, which it paused
+static Rml::String	s_RcRmlVrPage = "main";
+static char			s_szRcRmlVrDo[24];	// a button's action, run by RcRml_Frame, out of RmlUi's event handling
+static Rml::DataModelHandle	s_RcRmlVrModel;
+
+static const char *s_pszRcRmlVrCvars[] = { "snapturn", "turnspeed", "vignette", "movehand", "physcrouch", "twohand", "holsters",
+	"swing", "handshots", "aimpitch", "handscale", "lefthand", "hud_dist", "hud_width", "menu_dist", "menu_width", "mirror",
+	"renderscale", "msaa" };
+
+static void RcRml_VrSet( const Rml::String &name, float value )
+{
+	for ( const char *psz : s_pszRcRmlVrCvars )
+	{
+		if ( name != psz )
+			continue;
+		gEngfuncs.Cvar_SetValue( (char *)( "rc_vr_" + name ).c_str(), value );
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.3f );
+		return;
+	}
+}
+
+static void RcRml_VrModel( Rml::Context *ctx )
+{
+	Rml::DataModelConstructor model = ctx->CreateDataModel( "vr" );
+	if ( !model )
+		return;
+	model.BindFunc( "ingame", []( Rml::Variant &v ) { v = s_bRcRmlVrGame; } );
+	model.BindFunc( "page", []( Rml::Variant &v ) { v = s_RcRmlVrPage; } );
+	model.BindFunc( "version", []( Rml::Variant &v ) { v = Rml::String( RECOF_VERSION ); } );
+	for ( const char *psz : s_pszRcRmlVrCvars )
+	{
+		const Rml::String cvar = Rml::String( "rc_vr_" ) + psz;
+		model.BindFunc( psz, [cvar]( Rml::Variant &v )
+		{
+			cvar_t *c = gEngfuncs.pfnGetCvarPointer( cvar.c_str() );
+			v = c ? c->value : 0.0f;
+		} );
+	}
+	model.BindEventCallback( "act", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( !args.empty() )
+			_snprintf( s_szRcRmlVrDo, sizeof( s_szRcRmlVrDo ) - 1, "%s", args[0].Get<Rml::String>().c_str() );
+	} );
+	model.BindEventCallback( "show", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( args.empty() )
+			return;
+		s_RcRmlVrPage = args[0].Get<Rml::String>();
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	} );
+	model.BindEventCallback( "set", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( args.size() == 2 )
+			RcRml_VrSet( args[0].Get<Rml::String>(), args[1].Get<float>() );
+	} );
+	model.BindEventCallback( "step", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList &args )
+	{
+		if ( args.size() != 4 )
+			return;
+		const Rml::String name = args[0].Get<Rml::String>();
+		cvar_t *c = gEngfuncs.pfnGetCvarPointer( ( "rc_vr_" + name ).c_str() );
+		if ( !c )
+			return;
+		// to the nearest hundredth, so steps of 0.1 come back to where they began
+		float value = floorf( ( c->value + args[1].Get<float>() ) * 100 + 0.5f ) / 100;
+		RcRml_VrSet( name, value < args[2].Get<float>() ? args[2].Get<float>() : value > args[3].Get<float>() ? args[3].Get<float>() : value );
+	} );
+	s_RcRmlVrModel = model.GetModelHandle();
+}
+
+//-----------------------------------------------------------------------------
 // the panel: the whole screen, drawn with RmlUi, VGUI1's mouse handed on
 //-----------------------------------------------------------------------------
 static CRcRmlSystem		s_RcRmlSystem;
@@ -342,8 +422,21 @@ class CRcRmlInput : public vgui::InputSignal
 public:
 	void cursorMoved( int x, int y, vgui::Panel * ) override
 	{
-		if ( s_pRcRmlContext )
-			s_pRcRmlContext->ProcessMouseMove( x, y, RcRmlMods() );
+		if ( !s_pRcRmlContext )
+			return;
+		s_pRcRmlContext->ProcessMouseMove( x, y, RcRmlMods() );
+
+		// B633: the controller buzzes as the pointer comes over a button
+		if ( RcVR_Active() )
+		{
+			static Rml::Element *s_pOver;	// only compared
+			Rml::Element *over = s_pRcRmlContext->GetHoverElement();
+			while ( over && over->GetTagName() != "button" )
+				over = over->GetParentNode();
+			if ( over && over != s_pOver )
+				RcVR_Pulse( 700 );
+			s_pOver = over;
+		}
 	}
 	void cursorEntered( vgui::Panel * ) override {}
 	void cursorExited( vgui::Panel * ) override
@@ -485,6 +578,9 @@ static bool RcRml_Start( void )
 		model.BindEventCallback( "website", []( Rml::DataModelHandle, Rml::Event &, const Rml::VariantList & ) { strcpy( s_szRcRmlBrowserDo, "web" ); } );
 		s_RcRmlCampsModel = model.GetModelHandle();
 	}
+	if ( RcVR_Active() )
+		RcRml_VrModel( s_pRcRmlContext );	// B633
+
 	// play, load and back close the page, which must not happen inside RmlUi's handling of the click that asked for
 	// it (the click's data expression still runs): RcRml_Frame does them on the next frame
 	return true;
@@ -510,6 +606,8 @@ static void RcRml_Paint( void )
 		s_RcRmlCvarModel.DirtyAllVariables();
 	if ( s_RcRmlCampModel )
 		s_RcRmlCampModel.DirtyAllVariables();
+	if ( s_RcRmlVrModel && s_bRcRmlVr )
+		s_RcRmlVrModel.DirtyAllVariables();
 	s_pRcRmlContext->Update();
 	s_RcRmlRender.Begin( ScreenWidth, ScreenHeight );
 	s_pRcRmlContext->Render();
@@ -561,6 +659,7 @@ static void RcRml_CloseDoc( void )
 		s_pRcRmlDoc = NULL;
 	}
 	s_bRcRmlBrowser = false;	// B615
+	s_bRcRmlVr = s_bRcRmlVrGame = false;	// B633
 }
 
 static void RcRml_Open( const char *pszPage )
@@ -601,6 +700,11 @@ static void RcRmlClose_f( void )
 	if ( s_bRcRmlBrowser )
 	{
 		strcpy( s_szRcRmlBrowserDo, "back" );	// B615: back to the main menu, on the next frame
+		return;
+	}
+	if ( s_bRcRmlVr )
+	{
+		RcRml_VrBack();		// B633
 		return;
 	}
 	RcRml_CloseDoc();
@@ -1185,7 +1289,16 @@ bool RcRml_CampaignBrowser( void )
 // scripts' pages stay, the game being paused under GameUI
 static void RcRmlGameUIUp_f( void )
 {
-	if ( s_bRcRmlBrowser )
+	if ( s_bRcRmlVr )
+	{
+		// B633: on the menu it stays behind GameUI's windows; in a level GameUI keeps the pause and ends it
+		if ( s_bRcRmlVrGame )
+		{
+			RcRml_CloseDoc();
+			RcRml_Show( false );
+		}
+	}
+	else if ( s_bRcRmlBrowser )
 		RcRml_BrowserClose( true );
 	else if ( s_pRcRmlCampDoc )
 		RcRml_CampaignClose( true );
@@ -1203,6 +1316,165 @@ static void RcRmlCampaignMenu_f( void )
 		return;
 	}
 	strcpy( s_szRcRmlPending, psz );
+}
+
+//-----------------------------------------------------------------------------
+// B633: the VR menu's page (its data model is above)
+//-----------------------------------------------------------------------------
+void RcCoopMenu_Open( void );		// rc_coopmenu.cpp
+void RcCoopMenu_Solve( void );
+bool RcCoopMenu_Visible( void );
+void RcAchMenu_Open( void );		// rc_achieve.cpp
+bool RcAchMenu_Visible( void );
+
+bool RcRml_VrVisible( void )
+{
+	return s_bRcRmlVr && s_pRcRmlDoc && RcRml_Visible();
+}
+
+static bool RcRml_VrOpen( bool bGame )
+{
+	RcRml_Open( "resource/rml/vrmenu.rml" );
+	if ( !s_pRcRmlDoc )
+		return false;
+	s_bRcRmlVr = true;
+	s_bRcRmlVrGame = bGame;
+	s_RcRmlVrPage = "main";
+	s_szRcRmlVrDo[0] = 0;
+	if ( bGame && gEngfuncs.GetMaxClients() == 1 )
+		gEngfuncs.pfnClientCmd( "setpause\n" );
+	return true;
+}
+
+// closes the page; bResume lets a paused level go on
+static void RcRml_VrClose( bool bResume )
+{
+	const bool bPaused = s_bRcRmlVrGame && gEngfuncs.GetMaxClients() == 1;
+	RcRml_CloseDoc();
+	RcRml_Show( false );
+	if ( bResume && bPaused )
+		gEngfuncs.pfnClientCmd( "unpause\n" );
+}
+
+void RcRml_VrMenuGame( void )
+{
+	if ( s_pRcRmlDoc || s_pRcRmlCampDoc )
+		return;
+	RcRml_VrOpen( true );
+}
+
+bool RcRml_VrBack( void )
+{
+	if ( !RcRml_Visible() || !s_pRcRmlDoc )
+		return false;
+	if ( !s_bRcRmlVr )
+	{
+		RcRmlClose_f();		// the campaign browser and ReCoF's other pages
+		return true;
+	}
+	if ( s_RcRmlVrPage != "main" )
+	{
+		s_RcRmlVrPage = "main";
+		gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	}
+	else if ( s_bRcRmlVrGame )
+		RcRml_VrClose( true );
+	return true;			// the main menu itself has nothing behind it
+}
+
+static void RcRml_VrDo( const char *pszDo )
+{
+	gEngfuncs.pfnPlaySoundByName( "ui/3d_click.wav", 0.5f );
+	if ( !strcmp( pszDo, "recenter" ) )
+		gEngfuncs.pfnClientCmd( "rc_vr_recenter\n" );
+	else if ( !strcmp( pszDo, "options" ) )
+	{
+		if ( s_bRcRmlVrGame )
+			RcRml_VrClose( false );
+		gEngfuncs.pfnServerCmd( "optionshack 2" );
+	}
+	else if ( !strcmp( pszDo, "quit" ) )
+		gEngfuncs.pfnClientCmd( "quit\n" );
+	else if ( s_bRcRmlVrGame )
+	{
+		const bool bLoad = !strcmp( pszDo, "load" ), bMenu = !strcmp( pszDo, "mainmenu" );
+		RcRml_VrClose( true );
+		if ( bLoad )
+			gEngfuncs.pfnClientCmd( "map c_loadgame\n" );	// as the game menu's Load game
+		else if ( bMenu )
+			gEngfuncs.pfnClientCmd( "to3dmenu\n" );
+	}
+	else
+	{
+		// the picture menu's own entries (CGameMenu::ActionSignal); each comes back to it, and it to this page
+		static const struct { const char *name; int cmd; } rgCmd[] =
+			{ { "newgame", 1 }, { "load", 2 }, { "campaigns", 3 }, { "language", 6 }, { "unlockables", 7 }, { "extras", 8 } };
+		CGameMenu *pMenu = gViewPort ? gViewPort->m_pGameMenu_guess : NULL;
+		if ( !pMenu )
+			return;
+		// these two screens go over the picture menu, which RcRml_VrFrame brings back under them
+		if ( !strcmp( pszDo, "coop" ) )
+			RcCoopMenu_Open();
+		else if ( !strcmp( pszDo, "achievements" ) )
+			RcAchMenu_Open();
+		for ( const auto &c : rgCmd )
+		{
+			if ( strcmp( pszDo, c.name ) )
+				continue;
+			RcRml_VrClose( false );
+			pMenu->ActionSignal( c.cmd );
+			break;
+		}
+	}
+}
+
+// HUD_Frame
+static void RcRml_VrFrame( void )
+{
+	RcVrMenu_Frame();
+	if ( s_szRcRmlVrDo[0] )
+	{
+		char szDo[sizeof( s_szRcRmlVrDo )];
+		strcpy( szDo, s_szRcRmlVrDo );
+		s_szRcRmlVrDo[0] = 0;
+		if ( s_bRcRmlVr )
+			RcRml_VrDo( szDo );
+	}
+
+	CGameMenu *pMenu = gViewPort ? gViewPort->m_pGameMenu_guess : NULL;
+	const char *pszLevel = gEngfuncs.pfnGetLevelName();
+	const bool bMenuMap = pszLevel && strstr( pszLevel, "game_menu" );
+	if ( s_bRcRmlVr && s_bRcRmlVrGame == bMenuMap )
+		RcRml_VrClose( false );		// another map came under it
+	if ( s_bRcRmlVr && !s_bRcRmlVrGame )
+		RcCoopMenu_Solve();			// B406: a Steam lobby joined on the menu opens its screen
+	const bool bOver = RcCoopMenu_Visible() || RcAchMenu_Visible();
+	if ( s_bRcRmlVr && !s_bRcRmlVrGame && bOver && pMenu )
+	{
+		RcRml_VrClose( false );		// this page would be over them
+		pMenu->setVisible( true );
+		gViewPort->UpdateCursorState();
+	}
+
+	// the picture menu shows: this page takes its place, a few frames later, as the lobby and the campaign asked for at
+	// the start open from the picture menu's first frame
+	static int s_iShown;
+	static bool s_bFailed;
+	if ( !pMenu || !pMenu->isVisible() || !bMenuMap || !RcVrMenu_On() || !gEngfuncs.GetLocalPlayer() )
+	{
+		s_iShown = 0;
+		return;
+	}
+	if ( s_bFailed || bOver || s_pRcRmlDoc || s_pRcRmlCampDoc || s_szRcRmlPending[0] || ++s_iShown < 4 )
+		return;
+	s_iShown = 0;
+	pMenu->setVisible( false );
+	if ( !RcRml_VrOpen( false ) )
+	{
+		s_bFailed = true;		// no page: the picture menu, with the laser
+		pMenu->setVisible( true );
+	}
+	gViewPort->UpdateCursorState();
 }
 
 // HUD_Frame
@@ -1223,6 +1495,9 @@ void RcRml_Frame( void )
 		s_szRcRmlBrowserDo[0] = 0;
 		RcRml_BrowserEvent( szDo, 0 );
 	}
+
+	if ( RcVR_Active() )
+		RcRml_VrFrame();	// B633
 
 	if ( !s_szRcRmlPending[0] || !gViewPort || !gViewPort->m_pGameMenu_guess || !gViewPort->m_pGameMenu_guess->isVisible() ||
 		!gEngfuncs.GetLocalPlayer() )
@@ -1557,6 +1832,7 @@ void RcRml_Shutdown( void )
 	s_RcRmlPages.clear();
 	s_RcRmlCvarModel = Rml::DataModelHandle();
 	s_RcRmlCampModel = Rml::DataModelHandle();
+	s_RcRmlVrModel = Rml::DataModelHandle();
 	if ( s_pRcRmlContext )
 		Rml::Debugger::Shutdown();
 	Rml::Shutdown();

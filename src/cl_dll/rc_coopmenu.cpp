@@ -1452,6 +1452,7 @@ void RcCoopMenu_Show( bool bShow )
 // B408: rc_coop_lobby, the game menu's Story co-op: the lobby, on the main menu (its map c_game_menu1, which the
 // game menu's 3D menu loads; from a game or the game menu's own screen it is loaded first)
 static bool s_bRcLobbyOnMenu;
+void RcVrMenu_Load( bool bLeave );	// rc_vrmenu.cpp
 
 void RcCoopMenu_Lobby( void )
 {
@@ -1462,7 +1463,7 @@ void RcCoopMenu_Lobby( void )
 		return;
 	}
 	s_bRcLobbyOnMenu = true;
-	gEngfuncs.pfnClientCmd( "disconnect;maxplayers 1;deathmatch 0;map c_game_menu1\n" );
+	RcVrMenu_Load( true );	// B633: c_game_menu1, or the headset's menu map
 }
 
 // B421: Steam brought this player into a lobby (an invite accepted, Join Game in the friends list, connect_lobby)
@@ -1476,7 +1477,7 @@ void RcCoopMenu_LeaveForLobby( unsigned long long ulLobby )
 		return;	// on the menu, or no game: the menu opens the lobby itself
 	if ( ulLobby == RcLobby_Id() && RcLobby_InItsGame() )
 		return;
-	gEngfuncs.pfnClientCmd( "disconnect;maxplayers 1;deathmatch 0;map c_game_menu1\n" );
+	RcVrMenu_Load( true );	// B633: c_game_menu1, or the headset's menu map
 }
 
 // B546: the lobby's host ended the game and is back in the lobby: a guest still in that game, or dropped from it,

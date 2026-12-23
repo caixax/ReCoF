@@ -779,6 +779,7 @@ Non-transparent triangles-- add them here
 */
 
 extern void ExtDrawShield( void );
+bool RcVR_NullPass( void );	// ReCoF VR (B633), rc_vr.cpp
 int g_DrawHeadShied;
 
 void DLLEXPORT HUD_DrawNormalTriangles( void )
@@ -787,7 +788,8 @@ void DLLEXPORT HUD_DrawNormalTriangles( void )
 
 	if (g_DrawHeadShied)
 	{
-		ExtDrawShield();
+		if ( !RcVR_NullPass() )	// ReCoF VR (B633)
+			ExtDrawShield();
 		return; // buz: dont draw anything else in headshield's pass
 	}
 

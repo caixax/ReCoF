@@ -168,6 +168,8 @@ static bool			s_bSecondEye;
 static bool			s_bEyesDrawn;						// the eyes were drawn this frame (a level is on)
 static bool			s_bEyeBound;						// an eye framebuffer is bound
 static int			s_iBoundEye;						// which one
+static bool			s_bFlatPass;						// B633: GameUI is up on the VR menu's map: a last pass gives it the window
+static bool			s_bNullPass;						// B633: in that pass
 
 // tracking and the game
 static float		s_flTurnYaw;						// game yaw of the tracking space's -Z
@@ -385,6 +387,7 @@ bool RcVR_Init( void )
 	rc_vr_vignette		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_vignette", "0", FCVAR_ARCHIVE );
 	rc_vr_handshots		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handshots", "1", FCVAR_ARCHIVE );
 	rc_vr_handscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handscale", "1", FCVAR_ARCHIVE );
+	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
 	rc_vr_debug			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_debug", "0", 0 );
 	gEngfuncs.pfnAddCommand( (char *)"rc_vr_recenter", RcVrRecentre_f );
 	gEngfuncs.pfnAddCommand( (char *)"rc_vr_info", RcVrInfo_f );
@@ -554,11 +557,17 @@ static bool RcVrMakeEye( int e )
 
 static const char *s_pszVrVertex =
 	"void main() { gl_Position = ftransform(); gl_TexCoord[0] = gl_MultiTexCoord0; gl_FrontColor = gl_Color; }\n";
+// opaque 0: the HUD, dark parts see-through; 1: a panel; 2 (B633): glass, what is drawn is solid and the rest a dark
+// pane the world shows through
 static const char *s_pszVrFragment =
 	"uniform sampler2D tex; uniform float opaque; uniform float fade;\n"
 	"void main() {\n"
 	"  vec4 c = texture2D( tex, gl_TexCoord[0].xy );\n"
 	"  float a = max( c.r, max( c.g, c.b ) );\n"
+	"  if ( opaque > 1.5 ) {\n"
+	"    gl_FragColor = vec4( c.rgb, max( clamp( a * 16.0, 0.0, 1.0 ), 0.3 ) * fade );\n"
+	"    return;\n"
+	"  }\n"
 	"  vec3 rgb = opaque > 0.5 ? c.rgb : c.rgb / max( a, 0.004 );\n"
 	"  a = opaque > 0.5 ? 1.0 : clamp( a * 1.6, 0.0, 1.0 );\n"
 	"  gl_FragColor = vec4( rgb, a * fade );\n"
@@ -748,6 +757,8 @@ static void RcVrUpdateBody( const float *gameEye, float yaw, bool bOwnView )
 		gEngfuncs.GetViewAngles( ang );
 		s_flTurnYaw = ang[ 1 ] - RcVrHmdYaw();
 		yaw = bOwnView ? s_flTurnYaw : yaw;
+		s_flCamHmdYaw = RcVrHmdYaw();	// B633: a camera's view straight ahead too, from its next picture
+		s_bScreenPlaced = false;		// and a menu's panel before the head again
 		gEngfuncs.Con_Printf( "ReCoF VR: recentred (head %.2f m high)\n", head[ 1 ] );
 	}
 
@@ -1005,6 +1016,8 @@ static bool RcVrGameUIVisible( void )
 	return s_pGameUI->HasExclusiveInput() != 0;
 }
 
+static void RcVrEndEyes( void );
+
 void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct ref_params_s * ), int ( *pfnOwnView )( struct ref_params_s * ),
 	void ( *pfnPassEnd )( struct ref_params_s * ) )
 {
@@ -1014,7 +1027,11 @@ void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct re
 
 	// no headset picture yet, or the game menu open (B534): the flat view, once, into the window, which the
 	// headset shows on the menu panel with the menu over it
-	if ( !RcVrMakeGL() || !RcVrHmdValid() || ( !pparams->nextView && RcVrGameUIVisible() ) )
+	// B633: on the VR menu's map the street stays round GameUI's windows: the eyes are drawn as always, and one more
+	// pass, with nothing in it, gives the window back before GameUI draws (it draws after the engine's views)
+	if ( !pparams->nextView )
+		s_bFlatPass = RcVrMenu_Level() && RcVrGameUIVisible();
+	if ( !RcVrMakeGL() || !RcVrHmdValid() || ( !pparams->nextView && !s_bFlatPass && RcVrGameUIVisible() ) )
 	{
 		s_bSecondEye = false;
 		pparams->nextView = 0;
@@ -1143,18 +1160,34 @@ void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct re
 		gl.glClearColor( 0, 0, 0, 1 );
 		gl.glClear( GL_COLOR_BUFFER_BIT );
 		s_pfnPassEnd( pparams );
-		pparams->nextView = s_bShield ? 1 : 0;
-		s_iPass = 3;
+		pparams->nextView = s_bShield || s_bFlatPass ? 1 : 0;
+		s_iPass = s_bShield ? 3 : 5;
 		break;
 
 	case 3:	// right eye's head shield
 		pparams->onlyClientDraw = 1;
 		g_DrawHeadShied = 1;
 		s_pfnPassEnd( pparams );
+		pparams->nextView = s_bFlatPass ? 1 : 0;
+		s_iPass = 5;
+		break;
+
+	case 5:	// B633: the window for GameUI
+		s_bNullPass = true;
+		pparams->onlyClientDraw = 1;
+		g_DrawHeadShied = 1;
+		RcVrEndEyes();
+		RcVrWindowSize( pparams->viewport[ 2 ], pparams->viewport[ 3 ] );
+		s_pfnPassEnd( pparams );
 		pparams->nextView = 0;
 		s_iPass = 4;
 		break;
 	}
+}
+
+bool RcVR_NullPass( void )
+{
+	return s_bNullPass;
 }
 
 // the engine's last fade went to the right eye only (hw.dll V_RenderView ends with R_PolyBlend): the left eye gets
@@ -1321,15 +1354,11 @@ static void RcVrGrayEyes( void )
 	gl.glPopMatrix();
 }
 
-void RcVR_HudRedrawStart( void )
+// the eyes are drawn: their last effects, then the window, black, for the 2D
+static void RcVrEndEyes( void )
 {
-	if ( !s_bActive )
-		return;
-	s_bSecondEye = false;
-	g_DrawHeadShied = 0;
 	if ( !s_bEyeBound )
 		return;
-
 	RcVrResolve();
 	RcVrFadeLeftEye();
 	RcVrGrayEyes();
@@ -1338,6 +1367,15 @@ void RcVR_HudRedrawStart( void )
 	// the window holds only the 2D from here: black where nothing is drawn
 	gl.glClearColor( 0, 0, 0, 0 );
 	gl.glClear( GL_COLOR_BUFFER_BIT );
+}
+
+void RcVR_HudRedrawStart( void )
+{
+	if ( !s_bActive )
+		return;
+	s_bSecondEye = false;
+	g_DrawHeadShied = 0;
+	RcVrEndEyes();
 }
 
 float RcVR_CullFov( void )
@@ -1455,11 +1493,17 @@ static bool RcVrHandEntity( cl_entity_t &ent, int h, cl_entity_t *view, bool bWe
 	return gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &ent ) != 0;
 }
 
+// the player's hands show: in his own view, and on the VR menu's map (B633), whose view is a camera's
+static bool RcVrHandsOn( void )
+{
+	return s_bOwnView || RcVrMenu_Level();
+}
+
 void RcVR_CreateEntities( void )
 {
 	s_bLeftHand = false;
 	s_RHandEnt.model = NULL;
-	if ( !s_bActive || !s_bOwnView || !RcVrHmdValid() )
+	if ( !s_bActive || !RcVrHandsOn() || !RcVrHmdValid() )
 		return;
 
 	cl_entity_t *view = gEngfuncs.GetViewModel();
@@ -1605,7 +1649,7 @@ float RcVR_BoneScale( struct cl_entity_s *ent )
 void RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ] )
 {
 	s_pScaledEnt = NULL;
-	if ( !s_bActive || !s_bOwnView || !pStudioHeader || !bonetransform )
+	if ( !s_bActive || !RcVrHandsOn() || !pStudioHeader || !bonetransform )
 		return;
 
 	int hand;
@@ -1843,10 +1887,31 @@ static void RcVrPointerInput( void )
 	bool bTrigger = R.state.rAxis[ 1 ].x > 0.6f;
 	if ( s_bPointerOnScreen || !bTrigger )
 		RcVrMouse( bTrigger );
-	if ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) )
-		RcVrKey( VK_ESCAPE );
-	if ( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) )
-		RcVrKey( VK_ESCAPE );
+	if ( ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) ) ||
+		( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) ) )
+	{
+		// B633: one of ReCoF's pages goes a step back itself; Escape would bring the game's own menu over it
+		if ( RcVrGameUIVisible() || !RcRml_VrBack() )
+			RcVrKey( VK_ESCAPE );
+	}
+
+	// B633: the right stick scrolls lists, as the mouse wheel
+	static DWORD s_dwNextWheel;
+	float flWheel = R.state.rAxis[ 0 ].y;
+	DWORD now = GetTickCount();
+	if ( fabsf( flWheel ) > 0.5f && s_hWnd && (int)( now - s_dwNextWheel ) >= 0 )
+	{
+		s_dwNextWheel = now + 140;
+		POINT pt = { 0, 0 };
+		GetCursorPos( &pt );
+		PostMessageA( s_hWnd, 0x020A /* WM_MOUSEWHEEL */, (WPARAM)( ( flWheel > 0 ? 120 : -120 ) << 16 ), MAKELPARAM( pt.x, pt.y ) );
+	}
+}
+
+void RcVR_Pulse( int us )
+{
+	if ( s_bActive && s_rgHand[ 1 ].valid )
+		s_pSystem->TriggerHapticPulse( s_rgHand[ 1 ].index, 0, (unsigned short)( us > 3999 ? 3999 : us ) );
 }
 
 // the quick slot holster the right hand is in: 1 right hip, 2 left hip, 3 over the right shoulder, 0 none. The
@@ -1953,7 +2018,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		// a menu, the console or a panel (the inventory) has the mouse: the right hand points and clicks
 		RcVrReleaseButtons();
 		RcVrPointerInput();
-		if ( RcVrPressed( L, vr::k_EButton_A ) && !RcVrWasPressed( L, vr::k_EButton_A ) )
+		if ( RcVrPressed( L, vr::k_EButton_A ) && !RcVrWasPressed( L, vr::k_EButton_A ) && !RcRml_VrVisible() && !RcVrMenu_Level() )
 			gEngfuncs.pfnClientCmd( (char *)"+inventory\n-inventory\n" );
 		s_bAnglesSet = false;
 		return;
@@ -1965,7 +2030,12 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 
 	// Y: the game menu
 	if ( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) )
-		RcVrKey( VK_ESCAPE );
+	{
+		if ( RcVrMenu_On() )
+			RcRml_VrMenuGame();	// B633
+		else
+			RcVrKey( VK_ESCAPE );
+	}
 
 	// a hit buzzes both hands, longer for more damage
 	static int s_iLastHealth = -1;
@@ -2273,7 +2343,8 @@ static bool RcVrPointer( float m[ 3 ][ 4 ], float w, float h )
 	return true;
 }
 
-static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, bool bOpaque )
+// iOpaque: 0 the HUD, 1 a panel, 2 glass (s_pszVrFragment)
+static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, int iOpaque )
 {
 	float hw = w * 0.5f, hh = h * 0.5f;
 	float corner[ 4 ][ 3 ];
@@ -2289,11 +2360,11 @@ static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, bool bOpaque )
 	{
 		rcgl.glUseProgram( s_iProgram );
 		rcgl.glUniform1i( s_iProgTex, 0 );
-		rcgl.glUniform1f( s_iProgOpaque, bOpaque ? 1.0f : 0.0f );
+		rcgl.glUniform1f( s_iProgOpaque, (float)iOpaque );
 		rcgl.glUniform1f( s_iProgFade, 1.0f );
 		gl.glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 	}
-	else if ( bOpaque )
+	else if ( iOpaque )
 		gl.glDisable( GL_BLEND );
 	else
 		gl.glBlendFunc( GL_ONE, GL_ONE );
@@ -2394,7 +2465,8 @@ static void RcVrDrawOverlays( int e, float screen[ 3 ][ 4 ], float sw, float sh,
 	gl.glDisable( GL_ALPHA_TEST );
 	gl.glDisable( GL_FOG );
 
-	RcVrDrawScreen( screen, sw, sh, bMenu );
+	// B633: the VR menu's page, and everything on its map, is glass in the street or in the paused game
+	RcVrDrawScreen( screen, sw, sh, !bMenu ? 0 : bWorld && ( RcVrMenu_Level() || RcRml_VrVisible() ) ? 2 : 1 );
 
 	gl.glDisable( GL_TEXTURE_2D );
 	gl.glEnable( GL_BLEND );
@@ -2544,6 +2616,15 @@ static void __stdcall RcVrSwap( HDC hDC )
 	gl.glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, 0, 0, w, h );
 
 	bool bWorld = s_bEyesDrawn;
+	if ( s_bNullPass )
+	{
+		// B633: HUD_Redraw, which ends the eyes' passes, does not run under GameUI
+		s_bNullPass = false;
+		s_bSecondEye = false;
+		g_DrawHeadShied = 0;
+	}
+	if ( bWorld && !s_bInputThisFrame )
+		s_bCursorMode = RcIN_MouseFree() != 0;	// B633: paused, CL_CreateMove does not say it: a page opened or closed
 	bool bMenu = !bWorld || s_bCursorMode;
 	if ( !bWorld )
 		s_bCursorMode = true;
@@ -2620,7 +2701,7 @@ static void __stdcall RcVrSwap( HDC hDC )
 		RcVrMirror();
 		gl.glEnable( GL_TEXTURE_2D );
 		float m[ 3 ][ 4 ] = { { 1, 0, 0, 0.5f }, { 0, 1, 0, 0.5f }, { 0, 0, 1, 0 } };
-		RcVrDrawScreen( m, 1, 1, !bWorld );
+		RcVrDrawScreen( m, 1, 1, !bWorld ? 1 : bMenu && ( RcVrMenu_Level() || RcRml_VrVisible() ) ? 2 : 0 );
 	}
 
 	gl.glMatrixMode( GL_TEXTURE );
