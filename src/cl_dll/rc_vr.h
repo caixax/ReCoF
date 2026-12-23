@@ -28,6 +28,16 @@ bool	RcVR_SecondEye( void );
 void	RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct ref_params_s * ), int ( *pfnOwnView )( struct ref_params_s * ),
 	void ( *pfnPassEnd )( struct ref_params_s * ) );
 
+// B629: while an eye is being drawn, its size; false outside the eyes (flat play, the window)
+bool	RcVR_EyeSize( int &w, int &h );
+
+// B629: round a glCopyTex(Sub)Image2D of the picture drawn so far: a multisampled eye cannot be copied from, so it is
+// resolved first and read from there. Nothing outside the eyes
+void	RcVR_EyeCopy( bool bStart );
+
+// B629: the smallest texture that holds an eye's picture (the water's screen textures); 0 without VR
+void	RcVR_EyeTexSize( int &w, int &h );
+
 // hud_redraw.cpp, first thing in HUD_Redraw: the eyes are drawn, the 2D goes to the window
 void	RcVR_HudRedrawStart( void );
 

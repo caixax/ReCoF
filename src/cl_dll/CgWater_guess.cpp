@@ -13,6 +13,7 @@
 #include "glmanager.h"
 #include "gl_texloader.h"
 #include "CgWater_guess.h"
+#include "rc_vr.h"
 
 extern engine_studio_api_t IEngineStudio;
 extern int current_ext_texture_id;
@@ -31,7 +32,21 @@ static void RcWaterScreenTexture( GLuint texture, int width, int height )
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR );
 	glTexParameteri( GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR );
-	glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width, height, 0 );
+	if ( RcVR_Active() )	// ReCoF VR (B629): no copy from a multisampled eye; every texture is filled before its use
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGB, width, height, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL );
+	else
+		glCopyTexImage2D( GL_TEXTURE_2D, 0, GL_RGB, 0, 0, width, height, 0 );
+}
+
+// ReCoF VR (B629): the size of the picture the pass works on, the window's or the eye's (Render_guess sets it), and a
+// copy of the picture so far into the bound texture
+static int s_iRcWaterW, s_iRcWaterH;
+
+static void RcWaterCopy( void )
+{
+	RcVR_EyeCopy( true );
+	glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, 0, 0, s_iRcWaterW, s_iRcWaterH );
+	RcVR_EyeCopy( false );
 }
 
 CCgWater_guess::CCgWater_guess()
@@ -119,6 +134,14 @@ void CCgWater_guess::Init_guess( void )
 	float flTexHeight = 2;
 	while ( flTexHeight < ScreenHeight )
 		flTexHeight *= 2;
+
+	// ReCoF VR (B629): room for an eye's picture too, which can be larger than the window's
+	int iRcEyeW, iRcEyeH;
+	RcVR_EyeTexSize( iRcEyeW, iRcEyeH );
+	if ( iRcEyeW > flTexWidth )
+		flTexWidth = iRcEyeW;
+	if ( iRcEyeH > flTexHeight )
+		flTexHeight = iRcEyeH;
 
 	// ReCoF (B568): the four textures take numbers from the client's own range (current_ext_texture_id, from 1 << 25),
 	// which the engine never reaches. Retail took them from the texture manager, which starts again at 2000 on every
@@ -281,6 +304,12 @@ void CCgWater_guess::Render_guess( void )
 		return;
 	}
 
+	if ( !RcVR_EyeSize( s_iRcWaterW, s_iRcWaterH ) )	// ReCoF VR (B629)
+	{
+		s_iRcWaterW = ScreenWidth;
+		s_iRcWaterH = ScreenHeight;
+	}
+
 	glGetIntegerv( GL_TEXTURE_BINDING_2D, &g_iWaterOldTexture_guess );
 
 	glDisable( GL_BLEND );
@@ -288,7 +317,7 @@ void CCgWater_guess::Render_guess( void )
 
 	// the scene
 	glBindTexture( GL_TEXTURE_2D, m_iSceneTexture_guess );
-	glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, 0, 0, ScreenWidth, ScreenHeight );
+	RcWaterCopy();
 	DrawBlackQuad_guess();
 
 	// the water surfaces with the scrolling noise texture
@@ -371,7 +400,7 @@ void CCgWater_guess::Render_guess( void )
 	glEnable( GL_CULL_FACE );
 	glDepthMask( GL_TRUE );
 	glBindTexture( GL_TEXTURE_2D, m_iDistortTexture_guess );
-	glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, 0, 0, ScreenWidth, ScreenHeight );
+	RcWaterCopy();
 	DrawBlackQuad_guess();
 
 	// the water mask
@@ -413,7 +442,7 @@ void CCgWater_guess::Render_guess( void )
 	glEnable( GL_CULL_FACE );
 	glDepthMask( GL_FALSE );
 	glBindTexture( GL_TEXTURE_2D, m_iMaskTexture_guess );
-	glCopyTexSubImage2D( GL_TEXTURE_2D, 0, 0, 0, 0, 0, ScreenWidth, ScreenHeight );
+	RcWaterCopy();
 	DrawBlackQuad_guess();
 
 	// put the scene back
@@ -473,11 +502,11 @@ void CCgWater_guess::Render_guess( void )
 	glBegin( GL_QUADS );
 	glTexCoord2f( 0, 0 );
 	glVertex3f( 0, 1, -1 );
-	glTexCoord2f( ScreenWidth / m_flTexWidth_guess, 0 );
+	glTexCoord2f( s_iRcWaterW / m_flTexWidth_guess, 0 );
 	glVertex3f( 1, 1, -1 );
-	glTexCoord2f( ScreenWidth / m_flTexWidth_guess, ScreenHeight / m_flTexHeight_guess );
+	glTexCoord2f( s_iRcWaterW / m_flTexWidth_guess, s_iRcWaterH / m_flTexHeight_guess );
 	glVertex3f( 1, 0, -1 );
-	glTexCoord2f( 0, ScreenHeight / m_flTexHeight_guess );
+	glTexCoord2f( 0, s_iRcWaterH / m_flTexHeight_guess );
 	glVertex3f( 0, 0, -1 );
 	glEnd();
 
@@ -521,11 +550,11 @@ void CCgWater_guess::ScreenQuad_guess( void )
 	glBegin( GL_QUADS );
 	glTexCoord2f( 0, 0 );
 	glVertex3f( 0, 1, -1 );
-	glTexCoord2f( ScreenWidth / m_flTexWidth_guess, 0 );
+	glTexCoord2f( s_iRcWaterW / m_flTexWidth_guess, 0 );
 	glVertex3f( 1, 1, -1 );
-	glTexCoord2f( ScreenWidth / m_flTexWidth_guess, ScreenHeight / m_flTexHeight_guess );
+	glTexCoord2f( s_iRcWaterW / m_flTexWidth_guess, s_iRcWaterH / m_flTexHeight_guess );
 	glVertex3f( 1, 0, -1 );
-	glTexCoord2f( 0, ScreenHeight / m_flTexHeight_guess );
+	glTexCoord2f( 0, s_iRcWaterH / m_flTexHeight_guess );
 	glVertex3f( 0, 0, -1 );
 	glEnd();
 

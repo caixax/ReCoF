@@ -167,6 +167,7 @@ static bool			s_bShield;							// this frame has head shield passes
 static bool			s_bSecondEye;
 static bool			s_bEyesDrawn;						// the eyes were drawn this frame (a level is on)
 static bool			s_bEyeBound;						// an eye framebuffer is bound
+static int			s_iBoundEye;						// which one
 
 // tracking and the game
 static float		s_flTurnYaw;						// game yaw of the tracking space's -Z
@@ -890,6 +891,7 @@ static void RcVrBindEye( int e )
 	s_bResolved = false;
 	s_gl.BindFramebuffer( GL_FRAMEBUFFER, s_iSamples ? s_rgMsFbo[ e ] : s_rgFbo[ e ] );
 	s_bEyeBound = true;
+	s_iBoundEye = e;
 	gl.glViewport( 0, 0, s_iEyeW, s_iEyeH );
 	if ( s_pfnSetEye )
 		s_pfnSetEye( 1, s_rgTan[ e ][ 0 ], s_rgTan[ e ][ 1 ], s_rgTan[ e ][ 2 ], s_rgTan[ e ][ 3 ], s_iEyeW, s_iEyeH, winW, winH );
@@ -907,6 +909,39 @@ static void RcVrUnbindEye( void )
 	int w, h;
 	RcVrWindowSize( w, h );
 	gl.glViewport( 0, 0, w, h );
+}
+
+// B629: effects that copy the picture drawn so far (the water, the camera's viewfinder) did it from the window's size
+// and straight from the eye. OpenGL refuses a copy from a multisampled framebuffer (GL_INVALID_OPERATION), so their
+// textures kept what the window last showed (the loading screen, the game menu), and the water pass drew that over
+// the whole view of each eye on every map with water
+bool RcVR_EyeSize( int &w, int &h )
+{
+	if ( !s_bActive || !s_bEyeBound )
+		return false;
+	w = s_iEyeW;
+	h = s_iEyeH;
+	return true;
+}
+
+void RcVR_EyeTexSize( int &w, int &h )
+{
+	w = s_bActive ? s_iEyeW : 0;
+	h = s_bActive ? s_iEyeH : 0;
+}
+
+void RcVR_EyeCopy( bool bStart )
+{
+	if ( !s_bActive || !s_bEyeBound || !s_iSamples )
+		return;
+	if ( bStart )
+	{
+		s_gl.BindFramebuffer( GL_READ_FRAMEBUFFER, s_rgMsFbo[ s_iBoundEye ] );
+		s_gl.BindFramebuffer( GL_DRAW_FRAMEBUFFER, s_rgFbo[ s_iBoundEye ] );
+		s_gl.BlitFramebuffer( 0, 0, s_iEyeW, s_iEyeH, 0, 0, s_iEyeW, s_iEyeH, GL_COLOR_BUFFER_BIT, GL_NEAREST );
+		s_gl.BindFramebuffer( GL_READ_FRAMEBUFFER, s_rgFbo[ s_iBoundEye ] );
+	}
+	s_gl.BindFramebuffer( bStart ? GL_DRAW_FRAMEBUFFER : GL_FRAMEBUFFER, s_rgMsFbo[ s_iBoundEye ] );
 }
 
 static void ( *s_pfnPassEnd )( struct ref_params_s * );

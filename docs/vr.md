@@ -75,6 +75,6 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 
 ## Not done yet
 
-- The blur and the water's screen copies work on the window, not the eyes.
+- The screen blur (damage, under water) is off in VR.
 - No wrist HUD, no OpenXR backend (OpenVR only, so SteamVR is needed).
 - The game window takes the focus back every 2 s when another window has it, because the engine slows down while it is inactive.

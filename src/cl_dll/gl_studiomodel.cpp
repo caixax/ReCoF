@@ -444,6 +444,19 @@ void LoadPoliceSleeveTexture_guess( int iUnused )
 		g_bPoliceSleeveLoaded_guess = true;
 }
 
+// ReCoF VR (B629): the middle of the picture so far: the window's, or the eye's a view is drawn into
+static void RcCaptureOrigin( int width, int height, int &x, int &y )
+{
+	int w, h;
+	if ( !RcVR_EyeSize( w, h ) )
+	{
+		w = ScreenWidth;
+		h = ScreenHeight;
+	}
+	x = width ? w / 2 - width / 2 : w / 2;
+	y = height ? h / 2 - height / 2 : h / 2;
+}
+
 void CaptureScreenTexture_guess( int width, int height )
 {
 	if (!g_iScreenTexture_guess)
@@ -465,15 +478,12 @@ void CaptureScreenTexture_guess( int width, int height )
 	gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &g_iOldTexture_guess);
 	gl.glBindTexture(GL_TEXTURE_2D, g_iScreenTexture_guess);
 
-	int x = ScreenWidth / 2;
-	if (width)
-		x = ScreenWidth / 2 - width / 2;
+	int x, y;
+	RcCaptureOrigin( width, height, x, y );
 
-	int y = ScreenHeight / 2;
-	if (height)
-		y = ScreenHeight / 2 - height / 2;
-
+	RcVR_EyeCopy( true );
 	gl.glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, x, y, width, height, 0);
+	RcVR_EyeCopy( false );
 	g_bScreenTextureCaptured_guess = true;
 }
 
@@ -498,13 +508,9 @@ void CaptureBlurTexture_guess( int width, int height, int iUnused1, int iUnused2
 	gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &g_iOldTexture_guess);
 	gl.glBindTexture(GL_TEXTURE_2D, g_iBlurTexture_guess);
 
-	int x = ScreenWidth / 2;
-	if (width)
-		x = ScreenWidth / 2 - width / 2;
-
-	int y = ScreenHeight / 2;
-	if (height)
-		y = ScreenHeight / 2 - height / 2;
+	int x, y;
+	RcCaptureOrigin( width, height, x, y );
+	RcVR_EyeCopy( true );
 
 	// ReCoF (B196): glCopyTexImage2D allocates the texture again at every capture, which the screen blur does
 	// every frame; a capture of the size the texture already has copies into it, which gives the same texels.
@@ -519,6 +525,7 @@ void CaptureBlurTexture_guess( int width, int height, int iUnused1, int iUnused2
 		s_iRcBlurWidth = width;
 		s_iRcBlurHeight = height;
 	}
+	RcVR_EyeCopy( false );
 	g_bBlurTextureCaptured_guess = true;
 }
 
