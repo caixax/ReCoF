@@ -1793,18 +1793,23 @@ static void RcVrHoldMask( bool bPointer )
 }
 
 // the pointer's clicks on the screen: the right trigger is the left mouse button, B and Y are Escape
+static void RcVrMouse( bool bDown )
+{
+	if ( bDown == s_bMouseDown || !s_hWnd )
+		return;
+	s_bMouseDown = bDown;
+	RECT rc;
+	GetClientRect( s_hWnd, &rc );
+	int x = (int)( s_flPointerU * ( rc.right - rc.left ) ), y = (int)( ( 1 - s_flPointerV ) * ( rc.bottom - rc.top ) );
+	PostMessageA( s_hWnd, bDown ? WM_LBUTTONDOWN : WM_LBUTTONUP, bDown ? MK_LBUTTON : 0, MAKELPARAM( x, y ) );
+}
+
 static void RcVrPointerInput( void )
 {
 	RcVrHand_t &L = s_rgHand[ 0 ], &R = s_rgHand[ 1 ];
 	bool bTrigger = R.state.rAxis[ 1 ].x > 0.6f;
-	if ( bTrigger != s_bMouseDown && s_hWnd && ( s_bPointerOnScreen || !bTrigger ) )
-	{
-		s_bMouseDown = bTrigger;
-		RECT rc;
-		GetClientRect( s_hWnd, &rc );
-		int x = (int)( s_flPointerU * ( rc.right - rc.left ) ), y = (int)( ( 1 - s_flPointerV ) * ( rc.bottom - rc.top ) );
-		PostMessageA( s_hWnd, bTrigger ? WM_LBUTTONDOWN : WM_LBUTTONUP, bTrigger ? MK_LBUTTON : 0, MAKELPARAM( x, y ) );
-	}
+	if ( s_bPointerOnScreen || !bTrigger )
+		RcVrMouse( bTrigger );
 	if ( RcVrPressed( R, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( R, vr::k_EButton_ApplicationMenu ) )
 		RcVrKey( VK_ESCAPE );
 	if ( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) )
@@ -1899,6 +1904,10 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		s_bAnglesSet = false;
 		return;
 	}
+
+	// B630: the click that closed the menu or loaded the save lets the mouse button go here: only the pointer posted the
+	// release, so a trigger still down as the game took over left MOUSE1 held, and the weapon fired without end
+	RcVrMouse( false );
 
 	// Y: the game menu
 	if ( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) )
