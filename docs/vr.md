@@ -43,10 +43,12 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 
 - Each eye is drawn on its own with the headset's projection, through the engine's own view loop; 4x multisampling; the second eye repeats the first one's picture without running the frame's effects again.
 - The head moves the eyes from where the game puts the player's eye (leaning stays a lean; after a step of about 20 cm in the room the body walks under the head, and stops at walls). The stick turns the world round the head; a scene's camera turns the world while the head looks round in it.
-- The right hand holds the weapon model: its wrist sits on the controller and the arms are folded away. The left controller has its own hand, drawn from the weapon model's left hand, or the flashlight or lantern. Weapon models without a left hand, and empty hands, use Simon's hands from `v_actions.mdl`.
-- Shots leave from the gun in the hand and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
+- The hands and the weapons are separate. Both hands are always the same ones, from `v_actions.mdl` (the doctor's in his campaign): open, closed or pointing as the fingers are on the trigger and the grip. Each weapon model is drawn without the hands that are part of it, held still at the grip while its slide, magazine, bolt or blade still move, and the hand closes round it as in the weapon's own resting animation. A gun points along the aim; an axe, a knife or the phone stands in the fist; the lantern hangs from the hand. Nothing is copied or shipped: the game's own models are split as they are drawn.
+- The palm sits where SteamVR says each kind of controller is held. The left hand has its own controller, with the flashlight, the lantern or the second weapon in it.
+- With the left grip held in front of a gun, the left hand goes on the gun where its model has it; right beside a pistol it holds the pistol without turning it; with an axe or a hammer the handle runs through both hands.
+- Shots leave from the gun in the hand, on its barrel's line, and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
 - The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. The VR menu is glass: the street, or the level, shows between its panels. With the game's own menu, its dialogs or the console open in a level, the panel shows the game flat with the menu over it, in a dark room.
-- The weapon models are scaled round the wrist to a real forearm (Cry of Fear's are drawn far bigger than life, for the eye). The fire axe, the sledgehammer, the pickaxe and the shotgun, which are small for their hands, are drawn 1.25 to 1.7 times longer.
+- Hands and weapons are scaled to a real palm (Cry of Fear's are drawn far bigger than life, for the eye). The fire axe, the sledgehammer, the pickaxe and the shotgun, which are small for their hands, are drawn 1.25 to 1.7 times longer.
 - No screen noise or zoom blur in VR.
 - A button still held when a menu or a panel opens or closes counts only after it is let go (X that closes the inventory does not open it again, the trigger that clicks a menu does not fire).
 - The VR textures take their names from the client's own range, so a level change or a loaded save cannot overwrite them.
@@ -59,15 +61,15 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 | Setting | Default | What it does |
 |---|---|---|
 | `rc_vr_aimpitch` | 35 | Degrees the gun points under the controller's own forward; change it if shots go above or under the controller's line |
-| `rc_vr_grip_fwd`, `rc_vr_grip_right`, `rc_vr_grip_up` | -4, 0, -2 | Where the hand sits on the controller, in cm |
+| `rc_vr_hand_fwd`, `rc_vr_hand_right`, `rc_vr_hand_up` | 0, 0, 0 | Moves the hands from where SteamVR says the controller is held, in cm |
 | `rc_vr_scale` | 37.5 | Game units a metre (the world's size) |
 | `rc_vr_roomscale` | 1 | The body walks to where the head is in the room; 0: it stays, and the head only leans |
 | `rc_vr_lean` | 24 | How far the head may lean away from the body, in units |
 | `rc_vr_snapturn`, `rc_vr_turnspeed` | 45, 180 | Snap turn degrees (0: smooth), smooth turn degrees a second |
 | `rc_vr_movehand` | 0 | 1: move towards where the left hand points |
-| `rc_vr_hidearms` | 1 | 0 shows the weapon models' arms |
-| `rc_vr_handscale` | 1 | The hands' size against a real one (1: a 26 cm forearm) |
-| `rc_vr_lefthand`, `rc_vr_lefthand_item` | 1, 1 | The left hand, and the flashlight or lantern in it |
+| `rc_vr_hidearms` | 1 | 0 shows the hands' arms |
+| `rc_vr_handscale` | 1 | The size of the hands and of what they hold (1: a palm of 9.7 cm) |
+| `rc_vr_lefthand` | 1 | Shows the left hand |
 | `rc_vr_twohand` | 1 | Both hands on the gun with the left grip |
 | `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at |
 | `rc_vr_swing` | 2.2 | Metres a second a swing needs to hit with a melee weapon (0: off) |

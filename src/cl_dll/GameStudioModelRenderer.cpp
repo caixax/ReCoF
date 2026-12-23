@@ -98,11 +98,17 @@ int R_StudioDrawModel( int flags )
 	// ReCoF: rc_viewmodel_fov
 	if ( IEngineStudio.GetCurrentEntity() == IEngineStudio.GetViewEntity() )
 	{
+		if ( flags & STUDIO_RENDER )
+			RcVR_ModelDepth( IEngineStudio.GetViewEntity() );	// ReCoF VR (B636)
 		int iFov = RcViewmodelFovBegin();
 		int iResult = g_StudioRenderer.StudioDrawModel( flags );
 		RcViewmodelFovEnd( iFov );
+		if ( ( flags & STUDIO_RENDER ) && RcVR_LeftItem() )
+			g_StudioRenderer.StudioDrawHeadShield();	// ReCoF VR (B636): the left hand's, not in a pass over everything
 		return iResult;
 	}
+	if ( flags & STUDIO_RENDER )
+		RcVR_ModelDepth( IEngineStudio.GetCurrentEntity() );	// ReCoF VR (B636)
 
 	return g_StudioRenderer.StudioDrawModel( flags );
 }
@@ -191,6 +197,8 @@ extern int g_iHeadShieldType_guess;
 
 void ExtDrawShield( void ) // buz test
 {
+	if ( RcVR_LeftItem() )
+		return;	// ReCoF VR (B636): drawn after the weapon model
 	// ReCoF: rc_viewmodel_fov, also for the left hand item (head shield type 3), which follows the weapon model
 	int iFov = g_iHeadShieldType_guess == 3 ? RcViewmodelFovBegin() : 0;
 	g_StudioRenderer.StudioDrawHeadShield( );

@@ -50,7 +50,7 @@ float	RcVR_CullFov( void );
 // gl_renderer.cpp PrepareRenderer: the client renderer's frustum (viewsize argument)
 float	RcVR_CullViewsize( void );
 
-// entity.cpp HUD_CreateEntities: the left hand on the left controller
+// entity.cpp HUD_CreateEntities: the two hands, and what they hold this frame (rc_vrhands.h)
 void	RcVR_CreateEntities( void );
 
 // ev_common.cpp EV_GetGunPosition: the gun's offset from the eye this frame, when the shots leave from the hand
@@ -59,10 +59,22 @@ bool	RcVR_HandOffset( float *off );
 // gl_studiomodel.cpp lighting: the scale the hand model's bone matrices got (RcVR_AdjustBones), 1 for others
 float	RcVR_BoneScale( struct cl_entity_s *ent );
 
-// GameStudioModelRenderer.cpp: a model drawn without its events (the second eye, the left hand)
+// B636, gl_studiomodel.cpp: which meshes of a model are drawn: a weapon without its hands, the hands alone, or all
+enum { RCVR_MESH_ALL, RCVR_MESH_WEAPON, RCVR_MESH_HANDS };
+int		RcVR_Meshes( struct cl_entity_s *ent );
+bool	RcVR_SkipMesh( int iMeshes, void *pStudioHeader, const void *pSubModel, const void *pMesh, const char *texture );
+// one of the two hands' own models
+bool	RcVR_IsHand( struct cl_entity_s *ent );
+
+// B636, GameStudioModelRenderer.cpp: before a model is drawn, the depth range of the weapon model
+void	RcVR_ModelDepth( struct cl_entity_s *ent );
+// the left hand's flashlight, lantern or second weapon (head shield type 3) is drawn after the weapon model
+bool	RcVR_LeftItem( void );
+
+// GameStudioModelRenderer.cpp: a model drawn without its events (the second eye, the hands)
 bool	RcVR_NoEvents( struct cl_entity_s *ent );
 
-// StudioModelRenderer.cpp, after a model's bones are set up: the weapon model's wrist goes to the controller
+// StudioModelRenderer.cpp, after a model's bones are set up: the hands and what they hold go to the controllers
 void	RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ] );
 
 // tri.cpp: the pass that only gives the window back for the game menu's drawing (B633): nothing is drawn in it

@@ -35,6 +35,7 @@
 #include "rc_glsl.h"
 #include "log.h"
 #include "rc_vr.h"
+#include "rc_vrhands.h"
 #include "ammo.h"
 
 #include <windows.h>
@@ -141,6 +142,7 @@ static HMODULE						s_hOpenVR;
 static RcVR_ShutdownInternal_t		s_pfnShutdown;
 static vr::IVRSystem				*s_pSystem;
 static vr::IVRCompositor			*s_pComp;
+static vr::IVRRenderModels			*s_pModels;			// B636: where the hand holds each kind of controller; may be NULL
 static bool							s_bActive;
 
 static vr::TrackedDevicePose_t		s_rgPoses[ vr::k_unMaxTrackedDeviceCount ];
@@ -202,8 +204,12 @@ struct RcVrHand_t
 	float						fwd[ 3 ], right[ 3 ], up[ 3 ];	// game axes after the aim pitch
 	float						angles[ 3 ];			// view style angles (pitch down positive)
 	float						tpos[ 3 ];				// tracking position
-	float						tfwd[ 3 ];				// tracking forward after the aim pitch
+	float						tfwd[ 3 ], tup[ 3 ];	// tracking forward and up after the aim pitch
 	vr::VRControllerState_t		state, old;
+	vr::TrackedDeviceIndex_t	gripIndex;				// B636: the controller gripAt is of, plus 1
+	int							gripTries;
+	float						gripAt[ 3 ];			// where the palm holds it, in its own axes, metres
+	float						trigger, grip, thumb;	// how closed the fingers are, 0 to 1
 };
 static RcVrHand_t	s_rgHand[ 2 ];						// 0 left, 1 right
 static float		s_flMotion;							// 0 to 1: how much the stick moves or turns the player (vignette)
@@ -234,9 +240,9 @@ static bool			s_bMouseDown;
 static int			s_iQuickSlot;
 static float		s_flBothGrips;
 
-static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_grip_fwd, *rc_vr_grip_right,
-	*rc_vr_grip_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
-	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand_item, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_debug;
+static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_hand_fwd, *rc_vr_hand_right,
+	*rc_vr_hand_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
+	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_debug;
 
 extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
@@ -395,9 +401,9 @@ bool RcVR_Init( void )
 	rc_vr_snapturn		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_snapturn", "45", FCVAR_ARCHIVE );
 	rc_vr_turnspeed		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_turnspeed", "180", FCVAR_ARCHIVE );
 	rc_vr_aimpitch		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_aimpitch", "35", FCVAR_ARCHIVE );
-	rc_vr_grip_fwd		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_grip_fwd", "-4", FCVAR_ARCHIVE );
-	rc_vr_grip_right	= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_grip_right", "0", FCVAR_ARCHIVE );
-	rc_vr_grip_up		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_grip_up", "-2", FCVAR_ARCHIVE );
+	rc_vr_hand_fwd		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hand_fwd", "0", FCVAR_ARCHIVE );
+	rc_vr_hand_right	= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hand_right", "0", FCVAR_ARCHIVE );
+	rc_vr_hand_up		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hand_up", "0", FCVAR_ARCHIVE );
 	rc_vr_hidearms		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hidearms", "1", FCVAR_ARCHIVE );
 	rc_vr_hud_dist		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hud_dist", "1.6", FCVAR_ARCHIVE );
 	rc_vr_hud_width		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hud_width", "1.5", FCVAR_ARCHIVE );	// about 50 degrees: the HUD's corners stay out of the lenses' blurry edges
@@ -407,7 +413,6 @@ bool RcVR_Init( void )
 	rc_vr_lean			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_lean", "24", FCVAR_ARCHIVE );
 	rc_vr_renderscale	= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_renderscale", "1", FCVAR_ARCHIVE );
 	rc_vr_mirror		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_mirror", "1", FCVAR_ARCHIVE );
-	rc_vr_lefthand_item	= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_lefthand_item", "1", FCVAR_ARCHIVE );
 	rc_vr_lefthand		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_lefthand", "1", FCVAR_ARCHIVE );
 	rc_vr_swing			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_swing", "2.2", FCVAR_ARCHIVE );
 	rc_vr_holsters		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_holsters", "1", FCVAR_ARCHIVE );
@@ -463,6 +468,8 @@ bool RcVR_Init( void )
 		s_pfnShutdown();
 		return false;
 	}
+
+	s_pModels = (vr::IVRRenderModels *)pfnGet( vr::IVRRenderModels_Version, &err );
 
 	HMODULE hGL = GetModuleHandleA( "opengl32.dll" );
 	RcVrSetSwapHook_t pfnHook = hGL ? (RcVrSetSwapHook_t)GetProcAddress( hGL, "RcVrSetSwapHook" ) : NULL;
@@ -725,6 +732,40 @@ static bool RcVrMakeGL( void )
 // ------------------------------------------------------------------------------------------------------------
 // poses, hands and the head in the game
 
+// B636: the palm's place on the controller. SteamVR knows it for each kind of controller ("handgrip" of its model);
+// the pose itself is of a point near the front of it, about 10 cm before the palm on the Touch controllers
+static const float *RcVrGripAt( RcVrHand_t &hand, int h )
+{
+	if ( hand.gripIndex == hand.index + 1 )
+		return hand.gripAt;
+	// until SteamVR gives it, and for controllers without one: the Touch's
+	hand.gripAt[ 0 ] = 0; hand.gripAt[ 1 ] = -0.035f; hand.gripAt[ 2 ] = 0.094f;
+	char szModel[ 256 ] = "";
+	s_pSystem->GetStringTrackedDeviceProperty( hand.index, vr::Prop_RenderModelName_String, szModel, sizeof( szModel ) );
+	vr::RenderModel_ComponentState_t st;
+	vr::RenderModel_ControllerMode_State_t mode;
+	memset( &mode, 0, sizeof( mode ) );
+	bool bFound = s_pModels && szModel[ 0 ] && s_pModels->GetComponentState( szModel, vr::k_pch_Controller_Component_HandGrip, &hand.state, &mode, &st );
+	if ( bFound )
+	{
+		float p[ 3 ], len;
+		RcVrColumn( st.mTrackingToComponentLocal, 3, p );
+		len = sqrtf( p[ 0 ] * p[ 0 ] + p[ 1 ] * p[ 1 ] + p[ 2 ] * p[ 2 ] );
+		if ( len > 0.001f && len < 0.25f )
+			memcpy( hand.gripAt, p, sizeof( p ) );
+		else
+			bFound = false;
+	}
+	if ( bFound || ++hand.gripTries > 900 )	// the model may still be loading
+	{
+		hand.gripIndex = hand.index + 1;
+		hand.gripTries = 0;
+		gEngfuncs.Con_Printf( "ReCoF VR: %s hand on %s, palm at %.1f %.1f %.1f cm%s\n", h ? "right" : "left", szModel,
+			hand.gripAt[ 0 ] * 100, hand.gripAt[ 1 ] * 100, hand.gripAt[ 2 ] * 100, bFound ? "" : " (SteamVR gives none)" );
+	}
+	return hand.gripAt;
+}
+
 static void RcVrUpdateHand( int h, const float *headGame, const float *headTrack, float yaw )
 {
 	RcVrHand_t &hand = s_rgHand[ h ];
@@ -750,13 +791,18 @@ static void RcVrUpdateHand( int h, const float *headGame, const float *headTrack
 		u2[ i ] = tf[ i ] * sa + tu[ i ] * ca;
 	}
 	memcpy( hand.tfwd, f2, sizeof( f2 ) );
+	memcpy( hand.tup, u2, sizeof( u2 ) );
 
-	// grip point in the controller's frame (cm)
-	float gf = rc_vr_grip_fwd->value * 0.01f, gr = rc_vr_grip_right->value * 0.01f, gu = rc_vr_grip_up->value * 0.01f;
+	// the palm on the controller, and the player's own correction along the aim (cm)
+	const float *at = RcVrGripAt( hand, h );
+	float gf = rc_vr_hand_fwd->value * 0.01f, gr = rc_vr_hand_right->value * 0.01f, gu = rc_vr_hand_up->value * 0.01f;
 	if ( !h )
 		gr = -gr;
 	for ( int i = 0; i < 3; i++ )
-		hand.tpos[ i ] = m.m[ i ][ 3 ] + f2[ i ] * gf + tr[ i ] * gr + u2[ i ] * gu;
+	{
+		hand.tpos[ i ] = m.m[ i ][ 3 ] + tr[ i ] * at[ 0 ] + tu[ i ] * at[ 1 ] + tb[ i ] * at[ 2 ] +
+			f2[ i ] * gf + tr[ i ] * gr + u2[ i ] * gu;
+	}
 
 	float off[ 3 ] = { hand.tpos[ 0 ] - headTrack[ 0 ], hand.tpos[ 1 ] - headTrack[ 1 ], hand.tpos[ 2 ] - headTrack[ 2 ] };
 	float g[ 3 ];
@@ -768,6 +814,28 @@ static void RcVrUpdateHand( int h, const float *headGame, const float *headTrack
 	RcVrDirToGame( tr, hand.right, yaw );
 	RcVrDirToGame( u2, hand.up, yaw );
 	RcVrAngles( hand.fwd, hand.right, hand.up, hand.angles );
+}
+
+// degrees from the aim up to the controller's handle: rc_vr_aimpitch turns the aim, not the handle
+static float RcVrHandleAngle( void )
+{
+	return rc_vr_aimpitch->value + 25;
+}
+
+// the length of the player's palm in the game, wrist to knuckles, which sizes the hands and what they hold
+static float RcVrPalm( void )
+{
+	return 0.097f * rc_vr_scale->value * ( rc_vr_handscale->value > 0.1f ? rc_vr_handscale->value : 1 );
+}
+
+// where the shots leave from: over the right hand, on the barrel's line
+static void RcVrGunOrigin( float *o )
+{
+	const RcVrHand_t &R = s_rgHand[ 1 ];
+	float left = 0, up = 0;
+	RcVrHands_Muzzle( RcVrPalm(), left, up );
+	for ( int i = 0; i < 3; i++ )
+		o[ i ] = R.pos[ i ] - R.right[ i ] * left + R.up[ i ] * up;
 }
 
 // the head centre in the game from the game's eye, and the hands; called once a frame from the first pass and
@@ -832,41 +900,54 @@ static void RcVrUpdateBody( const float *gameEye, float yaw, bool bOwnView )
 	RcVrUpdateHand( 1, s_rgHeadGame, head, yaw );
 
 	// two hands: the left grip held with the left hand 10 to 80 cm in front of the right one (within 45 degrees of
-	// where the gun points) aims along the line from the right hand to the left, the right hand's roll kept
+	// where the gun points) aims along the line from the right hand to the left, the right hand's roll kept. B636: a
+	// thing held by its handle, as an axe, has the handle on that line instead; and the left hand right beside the
+	// right one holds a pistol with it without turning it
 	RcVrHand_t &L = s_rgHand[ 0 ], &R = s_rgHand[ 1 ];
 	bool bGrip = ( L.state.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_Grip ) ) != 0;
 	s_bTwoHand = false;
-	if ( bOwnView && rc_vr_twohand->value && L.valid && R.valid && bGrip )
+	if ( bOwnView && rc_vr_twohand->value && L.valid && R.valid && bGrip && !RcVrHands_Holds( 0 ) )
 	{
+		const bool bHandle = RcVrHands_ByHandle( 1 );
+		float a = bHandle ? RcVrHandleAngle() * RCVR_PI / 180 : 0, ca = cosf( a ), sa = sinf( a );
 		float d[ 3 ] = { L.tpos[ 0 ] - R.tpos[ 0 ], L.tpos[ 1 ] - R.tpos[ 1 ], L.tpos[ 2 ] - R.tpos[ 2 ] };
 		float len = sqrtf( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] );
+		s_bTwoHand = len < 0.16f && RcVrHands_Holds( 1 ) && !bHandle;
 		if ( len > 0.1f && len < 0.8f )
 		{
+			float c = 0;
 			for ( int i = 0; i < 3; i++ )
+			{
 				d[ i ] /= len;
-			float c = d[ 0 ] * R.tfwd[ 0 ] + d[ 1 ] * R.tfwd[ 1 ] + d[ 2 ] * R.tfwd[ 2 ];
+				c += d[ i ] * ( R.tfwd[ i ] * ca + R.tup[ i ] * sa );
+			}
 			if ( c > 0.707f )
 			{
-				s_bTwoHand = true;
-				memcpy( R.tfwd, d, sizeof( d ) );
 				float f[ 3 ], r[ 3 ], u[ 3 ];
 				RcVrDirToGame( d, f, yaw );
-				// the right axis from the right hand, made square to the new forward
+				// the right axis from the right hand, made square to the line
 				float k = R.right[ 0 ] * f[ 0 ] + R.right[ 1 ] * f[ 1 ] + R.right[ 2 ] * f[ 2 ];
 				for ( int i = 0; i < 3; i++ )
 					r[ i ] = R.right[ i ] - f[ i ] * k;
 				float rl = sqrtf( r[ 0 ] * r[ 0 ] + r[ 1 ] * r[ 1 ] + r[ 2 ] * r[ 2 ] );
 				if ( rl > 0.01f )
 				{
+					s_bTwoHand = true;
 					for ( int i = 0; i < 3; i++ )
 						r[ i ] /= rl;
 					// up = right x forward (game axes: forward x, left y, up z; right is -left)
 					u[ 0 ] = r[ 1 ] * f[ 2 ] - r[ 2 ] * f[ 1 ];
 					u[ 1 ] = r[ 2 ] * f[ 0 ] - r[ 0 ] * f[ 2 ];
 					u[ 2 ] = r[ 0 ] * f[ 1 ] - r[ 1 ] * f[ 0 ];
-					memcpy( R.fwd, f, sizeof( f ) );
-					memcpy( R.right, r, sizeof( r ) );
-					memcpy( R.up, u, sizeof( u ) );
+					// the line is the aim, or the handle, which stands its angle over the aim
+					for ( int i = 0; i < 3; i++ )
+					{
+						R.fwd[ i ] = f[ i ] * ca - u[ i ] * sa;
+						R.up[ i ] = f[ i ] * sa + u[ i ] * ca;
+						R.right[ i ] = r[ i ];
+					}
+					RcVrDirToTracking( R.fwd, R.tfwd, yaw );
+					RcVrDirToTracking( R.up, R.tup, yaw );
 					RcVrAngles( R.fwd, R.right, R.up, R.angles );
 				}
 			}
@@ -1013,7 +1094,7 @@ static void RcVrPlaceViewModel( void )
 	RcVrModelAngles( s_rgHand[ 1 ], *view );
 
 	// the left hand item (flashlight, lantern) on the left controller
-	if ( g_iHeadShieldType_guess == 3 && s_rgHand[ 0 ].valid && rc_vr_lefthand_item->value )
+	if ( g_iHeadShieldType_guess == 3 && s_rgHand[ 0 ].valid )
 	{
 		VectorCopy( s_rgHand[ 0 ].pos, g_HeadShieldEnt.origin );
 		VectorCopy( s_rgHand[ 0 ].pos, g_HeadShieldEnt.curstate.origin );
@@ -1090,7 +1171,8 @@ void RcVR_CalcRefdef( struct ref_params_s *pparams, void ( *pfnGame )( struct re
 		pparams->onlyClientDraw = 0;
 		pparams->hardware = 2;	// hw.dll V_RenderView (B517): no particle time after this view until the loop ends
 		pfnGame( pparams );	// V_CalcNormalRefdef and the rest; sets nextView 1 if Cry of Fear wants a head shield pass
-		s_bShield = pparams->nextView != 0;
+		// B636: what the left hand holds is drawn with the weapon (RcVR_DrawLeftItem), not in a pass of its own over all
+		s_bShield = pparams->nextView != 0 && g_iHeadShieldType_guess != 3;
 		s_bOwnView = pfnOwnView( pparams ) != 0;
 		s_iWaterLevel = pparams->waterlevel;
 
@@ -1467,88 +1549,18 @@ float RcVR_CullViewsize( void )
 }
 
 // ------------------------------------------------------------------------------------------------------------
-// the weapon model in the hand (StudioModelRenderer.cpp)
+// the hands and what they hold (rc_vrhands.cpp; StudioModelRenderer.cpp, gl_studiomodel.cpp)
 
-static int RcVrBone( studiohdr_t *hdr, const char *a, const char *b )
-{
-	mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
-	for ( int i = 0; i < hdr->numbones; i++ )
-	{
-		if ( !_stricmp( bones[ i ].name, a ) || ( b && !_stricmp( bones[ i ].name, b ) ) )
-			return i;
-	}
-	return -1;
-}
-
-static bool RcVrArmBone( const char *name, bool &bLeft )
-{
-	static const char *rgRight[] = { "r_up", "r_upp", "r_low", "r_dum", "r_dummy", "r_slv", "upperarm_dummyR", "rhand_sleevedummy", NULL };
-	static const char *rgLeft[] = { "l_up", "l_upp", "l_low", "l_dum", "l_dummy", "l_slv", "upperarm_dummyL", "lhand_sleevedummy", NULL };
-	for ( int i = 0; rgRight[ i ]; i++ )
-	{
-		if ( !_stricmp( name, rgRight[ i ] ) )
-		{
-			bLeft = false;
-			return true;
-		}
-	}
-	for ( int i = 0; rgLeft[ i ]; i++ )
-	{
-		if ( !_stricmp( name, rgLeft[ i ] ) )
-		{
-			bLeft = true;
-			return true;
-		}
-	}
-	return false;
-}
-
-// the left hand: a copy of the weapon model whose left hand is on the left controller and everything else
-// folded into it; the weapon model's own left hand is folded away then (one gun hand, one free hand)
 extern engine_studio_api_t IEngineStudio;
-static cl_entity_t	s_HandEnt;		// the left hand
-static cl_entity_t	s_RHandEnt;		// the right hand when no weapon model has one
-static bool			s_bLeftHand;
-static struct model_s	*s_pActions;	// models/weapons/v_actions.mdl: both hands, empty (emptyidle)
-static int			s_iActions;
+extern int iDoctorMode_guess;
+static cl_entity_t			s_rgHandEnt[ 2 ];		// the left and the right hand: models/weapons/v_actions.mdl
+static struct cl_entity_s	*s_pScaledEnt;			// the last model whose bones were scaled
+static float				s_flBoneScale = 1;
+static float				s_rgDepthRange[ 2 ] = { 0, 1 };	// the depth range of the hands and the world
 
-static bool RcVrHasWrists( struct model_s *mod )
+static studiohdr_t *RcVrStudio( struct model_s *mod )
 {
-	if ( !mod || mod->type != mod_studio )
-		return false;
-	studiohdr_t *hdr = (studiohdr_t *)IEngineStudio.Mod_Extradata( mod );
-	return hdr && RcVrBone( hdr, "l_wr", "l_wrist" ) >= 0 && RcVrBone( hdr, "r_wr", "r_wrist" ) >= 0;
-}
-
-// a hand entity at a controller: a copy of the weapon model, or the empty hands' model held still
-static bool RcVrHandEntity( cl_entity_t &ent, int h, cl_entity_t *view, bool bWeapon )
-{
-	if ( bWeapon )
-		ent = *view;
-	else
-	{
-		if ( !s_pActions )
-			s_pActions = gEngfuncs.CL_LoadModel( "models/weapons/v_actions.mdl", &s_iActions );
-		if ( !s_pActions || !RcVrHasWrists( s_pActions ) )
-			return false;
-		memset( &ent, 0, sizeof( ent ) );
-		ent.model = s_pActions;
-		ent.curstate.modelindex = s_iActions;
-		ent.curstate.sequence = 0;	// emptyidle
-		ent.curstate.frame = 0;
-		ent.curstate.framerate = 0;
-		ent.curstate.scale = 1;
-	}
-	ent.index = 0;
-	ent.player = 0;
-	ent.curstate.rendermode = kRenderNormal;
-	ent.curstate.renderfx = kRenderFxNone;
-	ent.curstate.renderamt = 255;
-	ent.curstate.movetype = MOVETYPE_NONE;
-	VectorCopy( s_rgHand[ h ].pos, ent.origin );
-	VectorCopy( s_rgHand[ h ].pos, ent.curstate.origin );
-	RcVrModelAngles( s_rgHand[ h ], ent );
-	return gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &ent ) != 0;
+	return mod && mod->type == mod_studio ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
 }
 
 // the player's hands show: in his own view, and on the VR menu's map (B633), whose view is a camera's
@@ -1557,30 +1569,94 @@ static bool RcVrHandsOn( void )
 	return s_bOwnView || RcVrMenu_Level();
 }
 
+// the fingers follow the trigger and the grip, and a finger lifted off its button straightens
+static void RcVrFingers( void )
+{
+	static DWORD s_dwLast;
+	DWORD now = GetTickCount();
+	float t = ( now - s_dwLast ) * 0.015f;
+	s_dwLast = now;
+	if ( t > 1 ) t = 1;
+	static bool s_bTouch;	// the controllers say what is touched
+	for ( int h = 0; h < 2; h++ )
+	{
+		RcVrHand_t &hand = s_rgHand[ h ];
+		const vr::VRControllerState_t &st = hand.state;
+		const uint64_t thumbs = vr::ButtonMaskFromId( vr::k_EButton_A ) | vr::ButtonMaskFromId( vr::k_EButton_ApplicationMenu ) |
+			vr::ButtonMaskFromId( vr::k_EButton_SteamVR_Touchpad );
+		s_bTouch |= st.ulButtonTouched != 0;
+		float grip = st.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_Grip ) ? 1.0f : st.rAxis[ 2 ].x;
+		float trigger = st.rAxis[ 1 ].x;
+		bool bOn = !s_bTouch || trigger > 0.01f || ( st.ulButtonTouched & vr::ButtonMaskFromId( vr::k_EButton_SteamVR_Trigger ) );
+		float want[ 3 ] = { bOn ? 0.35f + 0.65f * trigger : 0.05f, 0.3f + 0.7f * grip, !s_bTouch ? 0.4f : st.ulButtonTouched & thumbs ? 0.75f : 0.1f };
+		hand.trigger += ( want[ 0 ] - hand.trigger ) * t;
+		hand.grip += ( want[ 1 ] - hand.grip ) * t;
+		hand.thumb += ( want[ 2 ] - hand.thumb ) * t;
+	}
+}
+
+static void RcVrPoses( RcVrHandPose_t *pose )
+{
+	for ( int h = 0; h < 2; h++ )
+	{
+		const RcVrHand_t &hand = s_rgHand[ h ];
+		pose[ h ].valid = hand.valid;
+		memcpy( pose[ h ].pos, hand.pos, sizeof( hand.pos ) );
+		memcpy( pose[ h ].fwd, hand.fwd, sizeof( hand.fwd ) );
+		memcpy( pose[ h ].right, hand.right, sizeof( hand.right ) );
+		memcpy( pose[ h ].up, hand.up, sizeof( hand.up ) );
+		pose[ h ].handle = RcVrHandleAngle();
+		pose[ h ].trigger = hand.trigger;
+		pose[ h ].grip = hand.grip;
+		pose[ h ].thumb = hand.thumb;
+	}
+}
+
 void RcVR_CreateEntities( void )
 {
-	s_bLeftHand = false;
-	s_RHandEnt.model = NULL;
-	if ( !s_bActive || !RcVrHandsOn() || !RcVrHmdValid() )
+	s_rgHandEnt[ 0 ].model = s_rgHandEnt[ 1 ].model = NULL;
+	if ( !s_bActive )
 		return;
 
+	// what the hands hold this frame: the weapon model, and the second thing of a dual weapon in the left hand
+	const bool bOn = RcVrHandsOn() && RcVrHmdValid();
+	const bool bWeapons = bOn && !( gHUD.m_iHideHUDDisplay & HIDEHUD_WEAPONS );
 	cl_entity_t *view = gEngfuncs.GetViewModel();
-	bool bWeaponHands = view && RcVrHasWrists( view->model );
-	bool bNoWeapon = !view || !view->model;
-
-	// the right hand with nothing in it
-	if ( bNoWeapon && s_rgHand[ 1 ].valid && rc_vr_lefthand->value )
-	{
-		if ( !RcVrHandEntity( s_RHandEnt, 1, view, false ) )
-			s_RHandEnt.model = NULL;
-	}
-
-	if ( !rc_vr_lefthand->value || !s_rgHand[ 0 ].valid )
+	studiohdr_t *hdr = bWeapons && view ? RcVrStudio( view->model ) : NULL;
+	RcVrHands_Held( 1, hdr, hdr ? view->model->name : NULL, hdr ? view->curstate.sequence : 0 );
+	hdr = bWeapons && g_iHeadShieldType_guess == 3 ? RcVrStudio( g_HeadShieldEnt.model ) : NULL;
+	RcVrHands_Held( 0, hdr, hdr ? g_HeadShieldEnt.model->name : NULL, hdr ? g_HeadShieldEnt.curstate.sequence : 0 );
+	if ( !bOn )
 		return;
-	if ( g_iHeadShieldType_guess == 3 && rc_vr_lefthand_item->value )
-		return;	// the left hand holds its flashlight or lantern
-	if ( RcVrHandEntity( s_HandEnt, 0, view, bWeaponHands ) )
-		s_bLeftHand = bWeaponHands;	// the weapon's own left hand folds away only when the copy is of the weapon
+	RcVrFingers();
+
+	static struct { struct model_s *mod; int index; } s_rgHands[ 2 ];	// Simon's, the doctor's
+	static const char *s_pszHands[ 2 ] = { "models/weapons/v_actions.mdl", "models/weapons/v_actions_doctor.mdl" };
+	int d = iDoctorMode_guess ? 1 : 0;
+	if ( !s_rgHands[ d ].mod )
+		s_rgHands[ d ].mod = gEngfuncs.CL_LoadModel( s_pszHands[ d ], &s_rgHands[ d ].index );
+	hdr = RcVrStudio( s_rgHands[ d ].mod );
+	if ( !hdr )
+		return;
+	RcVrHands_Model( hdr, s_pszHands[ d ] );
+	for ( int h = 0; h < 2; h++ )
+	{
+		if ( !s_rgHand[ h ].valid || ( !h && !rc_vr_lefthand->value ) )
+			continue;
+		cl_entity_t &ent = s_rgHandEnt[ h ];
+		memset( &ent, 0, sizeof( ent ) );
+		ent.model = s_rgHands[ d ].mod;
+		ent.curstate.modelindex = s_rgHands[ d ].index;
+		ent.curstate.scale = 1;
+		ent.curstate.rendermode = kRenderNormal;
+		ent.curstate.renderamt = 255;
+		ent.curstate.movetype = MOVETYPE_NONE;
+		VectorCopy( s_rgHand[ h ].pos, ent.origin );
+		VectorCopy( s_rgHand[ h ].pos, ent.curstate.origin );
+		RcVrModelAngles( s_rgHand[ h ], ent );
+		if ( !gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &ent ) )
+			ent.model = NULL;
+	}
 }
 
 bool RcVR_HandOffset( float *off )
@@ -1593,110 +1669,21 @@ bool RcVR_HandOffset( float *off )
 	return true;
 }
 
+bool RcVR_IsHand( struct cl_entity_s *ent )
+{
+	return s_bActive && ( ent == &s_rgHandEnt[ 0 ] || ent == &s_rgHandEnt[ 1 ] );
+}
+
 bool RcVR_NoEvents( struct cl_entity_s *ent )
 {
-	return s_bSecondEye || ( s_bActive && ( ent == &s_HandEnt || ent == &s_RHandEnt ) );
+	return s_bSecondEye || RcVR_IsHand( ent );
 }
 
-// every bone whose name does (bLeft) or does not start with l_ folded into the point p
-static void RcVrFold( studiohdr_t *hdr, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ], bool bLeft, const float *p )
+// the hand a model is in, -1 for every other model
+static int RcVrHandOf( struct cl_entity_s *ent )
 {
-	mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
-	for ( int b = 0; b < hdr->numbones; b++ )
-	{
-		bool bIsLeft = !_strnicmp( bones[ b ].name, "l_", 2 );
-		if ( bIsLeft != bLeft )
-			continue;
-		for ( int i = 0; i < 3; i++ )
-		{
-			for ( int j = 0; j < 3; j++ )
-			{
-				( *bonetransform )[ b ][ i ][ j ] = 0;
-				if ( lighttransform )
-					( *lighttransform )[ b ][ i ][ j ] = 0;
-			}
-			( *bonetransform )[ b ][ i ][ 3 ] = p[ i ];
-			if ( lighttransform )
-				( *lighttransform )[ b ][ i ][ 3 ] = p[ i ];
-		}
-	}
-}
-
-// B533: Cry of Fear's weapon models are far bigger than life, made to be seen from the eye (a Glock's forearm is
-// 26 units long, the empty hands' 65, a real one about 10 at rc_vr_scale 37.5): the model scaled round the wrist
-// to a real forearm, 26 cm times rc_vr_handscale. The lighting of the scaled model (gl_studiomodel.cpp) divides
-// its light vectors by the scale (RcVR_BoneScale), since it takes them through the bone matrices.
-static struct cl_entity_s	*s_pScaledEnt;
-static float				s_flBoneScale = 1;
-
-static void RcVrScaleHand( struct cl_entity_s *ent, studiohdr_t *hdr, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ], int iWrist )
-{
-	if ( rc_vr_handscale->value <= 0 )
-		return;
-	mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
-	float w[ 3 ] = { ( *bonetransform )[ iWrist ][ 0 ][ 3 ], ( *bonetransform )[ iWrist ][ 1 ][ 3 ], ( *bonetransform )[ iWrist ][ 2 ][ 3 ] };
-
-	// the forearm: the wrist to the first bone up the chain that is not on it
-	float len = 0;
-	for ( int b = bones[ iWrist ].parent; b >= 0 && len < 2; b = bones[ b ].parent )
-	{
-		float d[ 3 ] = { ( *bonetransform )[ b ][ 0 ][ 3 ] - w[ 0 ], ( *bonetransform )[ b ][ 1 ][ 3 ] - w[ 1 ], ( *bonetransform )[ b ][ 2 ][ 3 ] - w[ 2 ] };
-		len = sqrtf( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] );
-	}
-	if ( len < 2 )
-		return;
-	float s = 0.26f * rc_vr_scale->value * rc_vr_handscale->value / len;
-	if ( s < 0.005f ) s = 0.005f;	// B631: the camera's arms are 650 units long (0.015); 0.05 left it three times too big
-	if ( s > 1.5f ) s = 1.5f;
-
-	// B631: some weapons were made small for their hands (a 39 cm fire axe, a 38 cm sledgehammer, a 74 cm shotgun):
-	// their own bones grow round the middle finger's knuckle, where the handle is held. Not to the full size of a real
-	// one, as the handle gets thicker with it
-	static const struct { const char *name; float k; } rgLonger[] =
-		{ { "v_axe", 1.6f }, { "sledgehammer.mdl", 1.7f }, { "pickaxe", 1.7f }, { "v_shotgun", 1.25f } };
-	float k = 1;
-	for ( int i = 0; i < ARRAYSIZE( rgLonger ) && k == 1; i++ )
-	{
-		if ( ent->model && strstr( ent->model->name, rgLonger[ i ].name ) )
-			k = rgLonger[ i ].k;
-	}
-	if ( fabsf( s - 1 ) < 0.01f && k == 1 )
-		return;
-
-	for ( int b = 0; b < hdr->numbones; b++ )
-	{
-		for ( int i = 0; i < 3; i++ )
-		{
-			for ( int j = 0; j < 3; j++ )
-				( *bonetransform )[ b ][ i ][ j ] *= s;
-			( *bonetransform )[ b ][ i ][ 3 ] = w[ i ] + s * ( ( *bonetransform )[ b ][ i ][ 3 ] - w[ i ] );
-			if ( lighttransform )
-				( *lighttransform )[ b ][ i ][ 3 ] = w[ i ] + s * ( ( *lighttransform )[ b ][ i ][ 3 ] - w[ i ] );
-		}
-	}
-
-	int iGrip = k != 1 ? RcVrBone( hdr, "r_mi1", NULL ) : -1;
-	if ( iGrip >= 0 )
-	{
-		float g[ 3 ] = { ( *bonetransform )[ iGrip ][ 0 ][ 3 ], ( *bonetransform )[ iGrip ][ 1 ][ 3 ], ( *bonetransform )[ iGrip ][ 2 ][ 3 ] };
-		for ( int b = 0; b < hdr->numbones; b++ )
-		{
-			bool bLeft;
-			if ( !_strnicmp( bones[ b ].name, "r_", 2 ) || !_strnicmp( bones[ b ].name, "l_", 2 ) || RcVrArmBone( bones[ b ].name, bLeft ) )
-				continue;
-			for ( int i = 0; i < 3; i++ )
-			{
-				for ( int j = 0; j < 3; j++ )
-					( *bonetransform )[ b ][ i ][ j ] *= k;
-				( *bonetransform )[ b ][ i ][ 3 ] = g[ i ] + k * ( ( *bonetransform )[ b ][ i ][ 3 ] - g[ i ] );
-				if ( lighttransform )
-					( *lighttransform )[ b ][ i ][ 3 ] = g[ i ] + k * ( ( *lighttransform )[ b ][ i ][ 3 ] - g[ i ] );
-			}
-		}
-		s *= sqrtf( k );	// the lighting has one scale for the whole model: between the hand's and the weapon's
-	}
-	s_pScaledEnt = ent;
-	s_flBoneScale = s;
+	int h = ent == gEngfuncs.GetViewModel() || ent == &s_rgHandEnt[ 1 ] ? 1 : ent == &s_rgHandEnt[ 0 ] || ( ent == &g_HeadShieldEnt && g_iHeadShieldType_guess == 3 ) ? 0 : -1;
+	return h >= 0 && s_bActive && RcVrHandsOn() && s_rgHand[ h ].valid ? h : -1;
 }
 
 float RcVR_BoneScale( struct cl_entity_s *ent )
@@ -1704,121 +1691,48 @@ float RcVR_BoneScale( struct cl_entity_s *ent )
 	return ( s_bActive && ent && ent == s_pScaledEnt ) ? s_flBoneScale : 1.0f;
 }
 
+int RcVR_Meshes( struct cl_entity_s *ent )
+{
+	if ( RcVR_IsHand( ent ) )
+		return RCVR_MESH_HANDS;
+	int h = s_bActive ? RcVrHandOf( ent ) : -1;
+	return h >= 0 && RcVrHands_HasHands( h ) ? RCVR_MESH_WEAPON : RCVR_MESH_ALL;
+}
+
+bool RcVR_SkipMesh( int iMeshes, void *pStudioHeader, const void *pSubModel, const void *pMesh, const char *texture )
+{
+	return RcVrHands_IsHandMesh( (studiohdr_t *)pStudioHeader, (const mstudiomodel_t *)pSubModel, (const mstudiomesh_t *)pMesh, texture ) != ( iMeshes == RCVR_MESH_HANDS );
+}
+
 void RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ] )
 {
 	s_pScaledEnt = NULL;
-	if ( !s_bActive || !RcVrHandsOn() || !pStudioHeader || !bonetransform )
+	if ( !s_bActive || !pStudioHeader || !bonetransform )
 		return;
-
-	int hand;
-	bool bHandEnt = false, bRightOnly = false;
-	if ( ent == gEngfuncs.GetViewModel() )
-		hand = 1;
-	else if ( ent == &s_RHandEnt )
-	{
-		hand = 1;
-		bRightOnly = true;
-	}
-	else if ( ent == &s_HandEnt )
-	{
-		hand = 0;
-		bHandEnt = true;
-	}
-	else if ( ent == &g_HeadShieldEnt && g_iHeadShieldType_guess == 3 && rc_vr_lefthand_item->value )
-		hand = 0;
-	else
+	int h = RcVrHandOf( ent );
+	if ( h < 0 )
 		return;
-	if ( !s_rgHand[ hand ].valid )
-		return;
-
+	RcVrHandPose_t pose[ 2 ];
+	RcVrPoses( pose );
 	studiohdr_t *hdr = (studiohdr_t *)pStudioHeader;
-	int iWrist = hand ? RcVrBone( hdr, "r_wr", "r_wrist" ) : RcVrBone( hdr, "l_wr", "l_wrist" );
-	int iOther = hand ? RcVrBone( hdr, "l_wr", "l_wrist" ) : RcVrBone( hdr, "r_wr", "r_wrist" );
+	if ( RcVR_IsHand( ent ) ? RcVrHands_HandBones( h, hdr, bonetransform, lighttransform, pose, s_bTwoHand, !rc_vr_hidearms->value, RcVrPalm(), s_flBoneScale )
+		: RcVrHands_ItemBones( h, hdr, bonetransform, lighttransform, pose, RcVrPalm(), s_flBoneScale ) )
+		s_pScaledEnt = ent;
+}
 
-	// the model's wrist to the controller's grip point
-	if ( iWrist >= 0 )
-	{
-		float d[ 3 ];
-		for ( int i = 0; i < 3; i++ )
-			d[ i ] = s_rgHand[ hand ].pos[ i ] - ( *bonetransform )[ iWrist ][ i ][ 3 ];
-		for ( int b = 0; b < hdr->numbones; b++ )
-		{
-			for ( int i = 0; i < 3; i++ )
-			{
-				( *bonetransform )[ b ][ i ][ 3 ] += d[ i ];
-				if ( lighttransform )
-					( *lighttransform )[ b ][ i ][ 3 ] += d[ i ];
-			}
-		}
-		RcVrScaleHand( ent, hdr, bonetransform, lighttransform, iWrist );
-	}
+// the engine squeezes the weapon model into the front of the depth buffer, over everything: with two eyes a gun behind
+// the other hand or inside a wall has to look it, so it gets the range the hands were drawn with
+void RcVR_ModelDepth( struct cl_entity_s *ent )
+{
+	if ( RcVR_IsHand( ent ) )
+		gl.glGetFloatv( GL_DEPTH_RANGE, s_rgDepthRange );
+	else if ( s_bActive && ent == gEngfuncs.GetViewModel() )
+		gl.glDepthRange( s_rgDepthRange[ 0 ], s_rgDepthRange[ 1 ] );
+}
 
-	if ( bHandEnt )
-	{
-		// only the left hand: the weapon, the right hand and the arms folded into the left wrist
-		if ( iWrist < 0 )
-			return;
-		float p[ 3 ] = { ( *bonetransform )[ iWrist ][ 0 ][ 3 ], ( *bonetransform )[ iWrist ][ 1 ][ 3 ], ( *bonetransform )[ iWrist ][ 2 ][ 3 ] };
-		RcVrFold( hdr, bonetransform, lighttransform, false, p );
-		static const char *rgArm[] = { "l_up", "l_upp", "l_low", "l_dum", "l_dummy", "l_slv", NULL };
-		mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
-		for ( int b = 0; b < hdr->numbones; b++ )
-		{
-			for ( int k = 0; rgArm[ k ]; k++ )
-			{
-				if ( _stricmp( bones[ b ].name, rgArm[ k ] ) )
-					continue;
-				for ( int i = 0; i < 3; i++ )
-				{
-					for ( int j = 0; j < 3; j++ )
-					{
-						( *bonetransform )[ b ][ i ][ j ] = 0;
-						if ( lighttransform )
-							( *lighttransform )[ b ][ i ][ j ] = 0;
-					}
-					( *bonetransform )[ b ][ i ][ 3 ] = p[ i ];
-					if ( lighttransform )
-						( *lighttransform )[ b ][ i ][ 3 ] = p[ i ];
-				}
-			}
-		}
-		return;
-	}
-
-	if ( hand == 1 && ( s_bLeftHand || bRightOnly ) && iWrist >= 0 )
-	{
-		// the left controller has its own hand: the weapon model's left hand folded away
-		float p[ 3 ] = { ( *bonetransform )[ iWrist ][ 0 ][ 3 ], ( *bonetransform )[ iWrist ][ 1 ][ 3 ], ( *bonetransform )[ iWrist ][ 2 ][ 3 ] };
-		RcVrFold( hdr, bonetransform, lighttransform, true, p );
-	}
-
-	if ( !rc_vr_hidearms->value )
-		return;
-
-	// the arms folded into the wrists: floating hands
-	mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
-	for ( int b = 0; b < hdr->numbones; b++ )
-	{
-		bool bLeft;
-		if ( !RcVrArmBone( bones[ b ].name, bLeft ) )
-			continue;
-		int w = ( bLeft == ( hand == 0 ) ) ? iWrist : iOther;
-		if ( w < 0 )
-			continue;
-		float p[ 3 ] = { ( *bonetransform )[ w ][ 0 ][ 3 ], ( *bonetransform )[ w ][ 1 ][ 3 ], ( *bonetransform )[ w ][ 2 ][ 3 ] };
-		for ( int i = 0; i < 3; i++ )
-		{
-			for ( int j = 0; j < 3; j++ )
-			{
-				( *bonetransform )[ b ][ i ][ j ] = 0;
-				if ( lighttransform )
-					( *lighttransform )[ b ][ i ][ j ] = 0;
-			}
-			( *bonetransform )[ b ][ i ][ 3 ] = p[ i ];
-			if ( lighttransform )
-				( *lighttransform )[ b ][ i ][ 3 ] = p[ i ];
-		}
-	}
+bool RcVR_LeftItem( void )
+{
+	return s_bActive && g_iHeadShieldType_guess == 3;
 }
 
 // ------------------------------------------------------------------------------------------------------------
@@ -2059,7 +1973,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 
 	// both grips held 1.5 s: recentre
-	if ( RcVrPressed( L, vr::k_EButton_Grip ) && RcVrPressed( R, vr::k_EButton_Grip ) )
+	if ( RcVrPressed( L, vr::k_EButton_Grip ) && RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand )
 	{
 		s_flBothGrips += frametime;
 		if ( s_flBothGrips > 1.5f )
@@ -2239,10 +2153,11 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 	else if ( R.valid && s_bOwnView )
 	{
-		float end[ 3 ];
+		float end[ 3 ], gun[ 3 ];
+		RcVrGunOrigin( gun );
 		for ( int i = 0; i < 3; i++ )
-			end[ i ] = R.pos[ i ] + R.fwd[ i ] * 8192;
-		pmtrace_t *tr = gEngfuncs.PM_TraceLine( R.pos, end, PM_TRACELINE_PHYSENTSONLY, 2, -1 );
+			end[ i ] = gun[ i ] + R.fwd[ i ] * 8192;
+		pmtrace_t *tr = gEngfuncs.PM_TraceLine( gun, end, PM_TRACELINE_PHYSENTSONLY, 2, -1 );
 		float hit[ 3 ];
 		VectorCopy( tr->endpos, hit );
 		VectorCopy( hit, s_rgAimPoint );
@@ -2339,7 +2254,9 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	s_bHandShots = false;
 	if ( rc_vr_handshots->value && R.valid && s_bOwnView && !bHeadAim )
 	{
-		float off[ 3 ] = { R.pos[ 0 ] - s_rgGameEye[ 0 ], R.pos[ 1 ] - s_rgGameEye[ 1 ], R.pos[ 2 ] - s_rgGameEye[ 2 ] };
+		float gun[ 3 ];
+		RcVrGunOrigin( gun );
+		float off[ 3 ] = { gun[ 0 ] - s_rgGameEye[ 0 ], gun[ 1 ] - s_rgGameEye[ 1 ], gun[ 2 ] - s_rgGameEye[ 2 ] };
 		float len = sqrtf( off[ 0 ] * off[ 0 ] + off[ 1 ] * off[ 1 ] + off[ 2 ] * off[ 2 ] );
 		if ( len > 48 )
 		{

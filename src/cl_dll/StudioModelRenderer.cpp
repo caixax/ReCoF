@@ -1268,7 +1268,8 @@ int CStudioModelRenderer::StudioDrawModel( int flags )
 		else
 		{
 			// see if the bounding box lets us trivially reject
-			if (!IEngineStudio.StudioCheckBBox ())
+			// ReCoF VR (B636): the hands and the weapon are where the controllers are, not where their boxes say
+			if (!RcVR_Meshes( m_pCurrentEntity ) && !IEngineStudio.StudioCheckBBox ())
 			{
 				m_fDoInterp = saveinterp;
 				return 0;
@@ -2059,7 +2060,8 @@ void CStudioModelRenderer::StudioCalcAttachments( void )
 	pattachment = (mstudioattachment_t *)((byte *)m_pStudioHeader + m_pStudioHeader->attachmentindex);
 	for (i = 0; i < m_pStudioHeader->numattachments; i++)
 	{
-		VectorTransform( pattachment[i].org, (*m_plighttransform)[pattachment[i].bone],  m_pCurrentEntity->attachment[i] );
+		// ReCoF VR (B636): the light transforms have no scale, so the muzzle of a scaled weapon was off its barrel
+		VectorTransform( pattachment[i].org, RcVR_BoneScale( m_pCurrentEntity ) != 1 ? (*m_pbonetransform)[pattachment[i].bone] : (*m_plighttransform)[pattachment[i].bone],  m_pCurrentEntity->attachment[i] );
 	}
 
 	if ( gEngfuncs.GetMaxClients() > 1 )

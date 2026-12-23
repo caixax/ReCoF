@@ -1380,7 +1380,7 @@ void CStudioModelRenderer::GL_SetupLighting ()
 	if (isheadshield) // player will get crazy of all this full-screen flickering when somebody shoots..
 		return;
 
-	int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel()) ? TRUE : FALSE;
+	int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel() || RcVR_IsHand( m_pCurrentEntity )) ? TRUE : FALSE;
 
 	// Cry of Fear: the view model is brighter while the flashlight is on
 	if ((gHUD.m_iFlashFlags_guess & 8) && isViewModel)
@@ -2127,6 +2127,9 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		RcGpuBegin((const float *)(*m_pbonetransform), m_pStudioHeader->numbones, *m_pStudioModelCount, m_pStudioHeader, &gpulight);
 	}
 
+	const int iRcVrMeshes = RcVR_Meshes( m_pCurrentEntity );	// ReCoF VR (B636): the weapons without their hands
+	const bool bRcVrHand = RcVR_IsHand( m_pCurrentEntity );
+
 	for (j = 0; j < m_pSubModel->nummesh; j++)
 	{
 		float s, t;
@@ -2136,6 +2139,9 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		ptricmds = (short *)((byte *)m_pStudioHeader + pmesh->triindex);
 
 		mstudiotexture_t *ptex = &ptexture[pskinref[pmesh->skinref]];
+
+		if (iRcVrMeshes && RcVR_SkipMesh( iRcVrMeshes, m_pStudioHeader, m_pSubModel, pmesh, ptex->name ))
+			continue;	// ReCoF VR (B636)
 
 		s = 1.0/(float)ptex->width;
 		t = 1.0/(float)ptex->height;
@@ -2251,7 +2257,7 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		}
 		else if (strstr(ptex->name, "sleeve"))
 		{
-			int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel()) ? TRUE : FALSE;
+			int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel() || bRcVrHand) ? TRUE : FALSE;
 			if (isViewModel && gHUD.m_Ammo.m_pWeapon && gHUD.m_Ammo.m_pWeapon->iId == 20)
 				isViewModel = FALSE;
 
@@ -2281,7 +2287,7 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		}
 		else if (strstr(ptex->name, "fingers"))
 		{
-			int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel()) ? TRUE : FALSE;
+			int isViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel() || bRcVrHand) ? TRUE : FALSE;
 
 			if (!bMultiplayer && !bCustomFingerTexture_guess)
 				gl.glBindTexture( GL_TEXTURE_2D, (ptex->index & 0xFFFF) );
@@ -2311,7 +2317,7 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		}
 		else if (strstr(ptex->name, "glove"))
 		{
-			if (m_pCurrentEntity == gEngfuncs.GetViewModel() && bCustomGloveTexture_guess)
+			if ((m_pCurrentEntity == gEngfuncs.GetViewModel() || bRcVrHand) && bCustomGloveTexture_guess)
 			{
 				LoadGloveTexture_guess(0);
 				if (g_bGloveLoaded_guess)
@@ -2382,7 +2388,7 @@ void CStudioModelRenderer::GL_DrawPoints ( )
 		int bFullbrightMess = strstr(ptex->name, "fullbright_mess") != NULL;
 		int bCoronaTex = strstr(ptex->name, "corona_") != NULL;
 		int bHandTex = (strstr(ptex->name, "sleeve") || strstr(ptex->name, "glove")) ? TRUE : FALSE;
-		int bMeshIsViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel()) ? TRUE : FALSE;
+		int bMeshIsViewModel = (m_pCurrentEntity == gEngfuncs.GetViewModel() || bRcVrHand) ? TRUE : FALSE;
 
 		// the hands fade in after the view came back
 		float handScale = 1;
