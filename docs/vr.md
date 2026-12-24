@@ -21,7 +21,7 @@ The main menu is on a crossing of the city in the rain, with streets on every si
 
 ## Controls (Quest Touch layout)
 
-These are the defaults; the VR menu's Controls page changes what the triggers, the grips, A, B, X, Y, the stick clicks and the right stick up and down do. The left stick always walks and the right one always turns. The game's hints name the controller's button.
+These are the defaults; the VR menu's Controls page changes what the triggers, the grips, A, B, X, Y, the stick clicks and the right stick up and down do. The left stick always walks and the right one always turns. The game's hints name the controller's button; the ones that make no sense in a headset (ironsights, holding the breath) are left out or say something else, and the first time you hold each kind of gun a hint says how to load it (`resource/vr_hints.txt`; Hints in the settings shows them again).
 
 | Control | In the game | With a menu, the inventory or the console open |
 |---|---|---|
@@ -101,6 +101,7 @@ Holsters: a hand at the right hip, the left hip or over the right shoulder, then
 | `rc_vr_holdgrip` | 0 | 0: a weapon stays in the hand; 1: it is held by the closed grip and falls when that opens |
 | `rc_vr_reload` | 1 | 1: guns are reloaded by hand; 0: with the button |
 | `rc_vr_pump` | 1 | 1: the hand works the shotgun's pump and the rifle's bolt after each shot; 0: they work by themselves |
+| `rc_vr_hints` | 0 | The loading hints already shown, one bit each; 0 shows them again |
 | `rc_vr_lefthand` | 1 | Shows the hand without the weapon |
 | `rc_vr_twohand` | 1 | Both hands on the gun with the free hand's grip |
 | `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at (and nothing can be dropped, picked up or reloaded by hand) |

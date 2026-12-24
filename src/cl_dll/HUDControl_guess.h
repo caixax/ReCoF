@@ -159,5 +159,7 @@ public:
 
 void HUDControlInit_guess();
 void ParseHintTokens( char *pszName, char *pszFile );
+bool RcHintBusy( void );	// ReCoF (B643)
+void RcShowHint( char *szName, char *szFile );
 
 #endif // _HUDCONTROL_H

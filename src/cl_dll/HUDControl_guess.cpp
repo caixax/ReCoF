@@ -18,6 +18,7 @@
 #include <string.h>
 #include <stdio.h>
 #include "rc_client.h"	// ReCoF
+#include "rc_vr.h"
 #include "rc_hudtext.h"	// ReCoF (B620): smooth HUD text
 #include "rc_camphud.h"	// ReCoF (B623): a campaign's HUD page
 
@@ -196,14 +197,30 @@ int MsgControlHint_guess( const char *pszName, int iSize, void *pbuf )
 {
 	char szName[256];
 	char szFile[256];
-	char szText[256];
 
 	BEGIN_READ( pbuf, iSize );
 
+	strncpy( szName, READ_STRING(), 256 );
+	strncpy( szFile, READ_STRING(), 256 );
+	RcShowHint( szName, szFile );
+
+	return 1;
+}
+
+// ReCoF (B643): MsgControlHint_guess's own part, which the VR hints use too; false while another hint is up
+bool RcHintBusy( void )
+{
+	// after the last line m_bHint_guess can stay set, and only the bar is hidden
+	return !gViewPort || !gViewPort->m_pHUDControl_guess ||
+		( gViewPort->m_pHUDControl_guess->m_bHint_guess && gViewPort->m_pHUDControl_guess->m_pHintBar_guess->isVisible() );
+}
+
+void RcShowHint( char *szName, char *szFile )
+{
+	char szText[256];
+
 	if ( gViewPort->m_pHUDControl_guess )
 	{
-		strncpy( szName, READ_STRING(), 256 );
-		strncpy( szFile, READ_STRING(), 256 );
 		ParseHintTokens( szName, szFile );
 
 		gViewPort->m_pHUDControl_guess->m_iHintLine_guess = 1;
@@ -236,8 +253,6 @@ int MsgControlHint_guess( const char *pszName, int iSize, void *pbuf )
 			gViewPort->m_pHUDControl_guess->m_flHintTime_guess = gEngfuncs.GetClientTime() + 5;
 		}
 	}
-
-	return 1;
 }
 
 int MsgDevDonator_guess( const char *pszName, int iSize, void *pbuf )
@@ -550,6 +565,22 @@ int MsgTimerPlus_guess( const char *pszName, int iSize, void *pbuf )
 	return 1;
 }
 
+// ReCoF (B643): a file has a hint with this name
+static bool RcHasHint( const char *pszFile, const char *pszName )
+{
+	char token[1024];
+	char *pfile = (char *)gEngfuncs.COM_LoadFile( (char *)pszFile, 5, NULL );
+	byte *pStart = (byte *)pfile;
+	bool bFound = false;
+
+	while ( pfile && !bFound && ( pfile = gEngfuncs.COM_ParseFile( pfile, token ) ) != NULL )
+		bFound = !_stricmp( token, pszName );
+
+	if ( pStart )
+		gEngfuncs.COM_FreeFile( pStart );
+	return bFound;
+}
+
 void ParseHintTokens( char *pszName, char *pszFile )
 {
 	char szBefore1[256];
@@ -568,6 +599,10 @@ void ParseHintTokens( char *pszName, char *pszFile )
 	gViewPort->m_pHUDControl_guess->m_szHintLine3_guess[0] = '\0';
 	gViewPort->m_pHUDControl_guess->m_szHintNoButton_guess[0] = '\0';
 	gViewPort->m_pHUDControl_guess->m_szHintCfgButton_guess[0] = '\0';
+
+	// ReCoF (B643): in a headset some hints say something else, or nothing
+	if ( RcVR_Active() && strstr( pszFile, "hints.txt" ) && RcHasHint( RCVR_HINTS, pszName ) )
+		pszFile = (char *)RCVR_HINTS;
 
 	char *pfile = (char *)gEngfuncs.COM_LoadFile( pszFile, 5, NULL );
 	if ( !pfile )

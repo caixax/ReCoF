@@ -1,0 +1,108 @@
+// ReCoF VR: hints for the headset. A block here takes the place of the one with the same name in txtfiles/hints.txt,
+// in every language; one with an empty line1 is not shown. The vr_ ones are shown once each by the game itself (rc_vr_hints)
+
+ironsights
+{
+	line1		""
+}
+
+weaponfunctionsniperbreathe
+{
+	line1		""
+}
+
+inventory
+{
+	line1		"Press * to access your inventory."
+	line2		"From here you can use, drop, equip or combine items. Point at one and pull the trigger."
+	line3		"Some items can be combined with weapons and vice versa. Point at a slot for hints."
+	nobutton	"inventory button"
+	cfgbutton	"+inventory"
+}
+
+quickslots
+{
+	line1		"You can carry 3 weapons in your holsters: at each hip and over the right shoulder."
+	line2		"Put your hand there and close the grip to take one, and again to put it back."
+	line3		"* takes the next one without reaching for it."
+	nobutton	"next slot button"
+	cfgbutton	"nextslot"
+}
+
+dodge
+{
+	line1		"Push the left stick and press * to dodge in that direction."
+	line2		"This is extremely useful for avoiding attacks and can save your life."
+	line3		"Dodging requires stamina, so use it wisely."
+	nobutton	"dodge button"
+	cfgbutton	"+dodge"
+}
+
+crouch
+{
+	line1		"Crouch down, or hold *, to get into tight areas."
+	line2		"Crouching also helps recover your stamina faster, but you cannot move as fast."
+	nobutton 	"crouch button"
+	cfgbutton	"+duck"
+}
+
+usemobilephone
+{
+	line1		"To call a number with your mobile, press *."
+	line2		"From here, point at the numbers, or touch them, to type."
+	line3		"When you've entered the number, press the send button. Some numbers will trigger events."
+	nobutton	"weapon toggle button"
+	cfgbutton	"weapontoggle"
+}
+
+vr_magazine
+{
+	line1		"To reload, press * to drop the magazine, or pull it out with your free hand."
+	line2		"Take a new one from behind your shoulder with the grip, and bring it up to the gun."
+	line3		"If the gun was empty, grab the slide or the handle, pull it back and let go."
+	nobutton	"reload button"
+	cfgbutton	"+reload"
+}
+
+vr_shotgun
+{
+	line1		"After each shot, hold the pump with your free hand's grip, and pull it back and forward."
+	line2		"To reload, take shells from behind your shoulder with the grip, and hold them to the gun."
+	line3		"* pumps it too."
+	nobutton	"reload button"
+	cfgbutton	"+reload"
+}
+
+vr_rifle
+{
+	line1		"After each shot, grab the bolt with your free hand, pull it back and push it forward."
+	line2		"To reload, leave the bolt back, and hold rounds from behind your shoulder to the rifle."
+	line3		"* works the bolt too."
+	nobutton	"reload button"
+	cfgbutton	"+reload"
+}
+
+vr_revolver
+{
+	line1		"Press * to open the cylinder. The empty cases fall out."
+	line2		"Take rounds from behind your shoulder with the grip, and hold them to the gun."
+	line3		"Push the cylinder shut, flick the gun to the side, or press the button again."
+	nobutton	"reload button"
+	cfgbutton	"+reload"
+}
+
+vr_pair
+{
+	line1		"With both hands full, press * to drop the magazines."
+	line2		"Then take each gun to your hip, or behind your shoulder, to load it."
+	nobutton	"reload button"
+	cfgbutton	"+reload"
+}
+
+vr_drop
+{
+	line1		"Hold * and let go to drop your weapon, to throw it, or to leave it in a holster."
+	line2		"To pick something up, reach for it and close the grip."
+	nobutton	"next slot button"
+	cfgbutton	"nextslot"
+}

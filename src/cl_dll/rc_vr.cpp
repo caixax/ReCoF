@@ -36,6 +36,8 @@
 #include "log.h"
 #include "rc_vr.h"
 #include "rc_vrhands.h"
+#include "vgui_TeamFortressViewport.h"
+#include "HUDControl_guess.h"
 #include "ammo.h"
 #include "ammohistory.h"
 #include "r_efx.h"
@@ -314,7 +316,7 @@ static float		s_flBothGrips;
 
 static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_hand_fwd, *rc_vr_hand_right,
 	*rc_vr_hand_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
-	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_holdgrip, *rc_vr_reload, *rc_vr_pump, *rc_vr_debug;
+	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_hints, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_holdgrip, *rc_vr_reload, *rc_vr_pump, *rc_vr_debug;
 
 extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
@@ -576,6 +578,7 @@ bool RcVR_Init( void )
 	rc_vr_mainhand		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_mainhand", "1", FCVAR_ARCHIVE );
 	rc_vr_holdgrip		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_holdgrip", "0", FCVAR_ARCHIVE );
 	rc_vr_reload		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_reload", "1", FCVAR_ARCHIVE );
+	rc_vr_hints			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_hints", "0", FCVAR_ARCHIVE );
 	rc_vr_pump			= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_pump", "1", FCVAR_ARCHIVE );
 	gEngfuncs.pfnHookUserMsg( (char *)"RcVrMag", RcVrMagMsg );
 	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
@@ -2032,7 +2035,7 @@ const char *RcVR_KeyName( const char *pszCommand )
 	}
 	for ( int c = 0; c < RCVC_COUNT; c++ )
 	{
-		if ( !_stricmp( pszCommand, s_rgActions[ RcVrBindNow( c ) ].cmd ) )
+		if ( !_stricmp( pszCommand, s_rgActions[ RcVrBindNow( c ) ].cmd ) || !_stricmp( pszCommand, s_rgActions[ RcVrBindNow( c ) ].id ) )
 			return s_rgControls[ c ].name;
 	}
 	return NULL;
@@ -3034,6 +3037,29 @@ static void RcVrGripHold( void )
 	}
 }
 
+// B643: how each kind of gun is loaded by hand, once each: rc_vr_hints has a bit for every hint that was shown
+static void RcVrHints( float frametime )
+{
+	static const char *rgHints[] = { "vr_magazine", "vr_shotgun", "vr_revolver", "vr_rifle", "vr_pair", "vr_drop" };	// 0 to 3: RCVG_
+	static float s_flHeld;
+	static int s_iWhat = -1;
+	int what = -1, shown = (int)rc_vr_hints->value;
+	if ( s_bOwnView && RcVrHands_Holds( s_iGun ) && rc_vr_handshots->value && !gHUD.m_iHideHUDDisplay )
+	{
+		const RcVrMagGun_t *g = RcVrMagMode();
+		what = RcVrPairMode() ? 4 : g ? g->kind : 5;
+		if ( shown & 1 << what )
+			what = 5;
+	}
+	s_flHeld = what == s_iWhat ? s_flHeld + frametime : 0;
+	s_iWhat = what;
+	cvar_t *pOff = gEngfuncs.pfnGetCvarPointer( "sv_disablehints" );
+	if ( what < 0 || ( shown & 1 << what ) || s_flHeld < ( what == 5 ? 20 : 3 ) || ( pOff && pOff->value ) || RcHintBusy() )
+		return;
+	RcShowHint( (char *)rgHints[ what ], (char *)RCVR_HINTS );
+	gEngfuncs.Cvar_SetValue( "rc_vr_hints", (float)( shown | 1 << what ) );
+}
+
 void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bAim )
 {
 	if ( !s_bActive )
@@ -3214,6 +3240,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 
 	RcVrGripHold();
+	RcVrHints( frametime );
 
 	// crouching for real crouches the player: the head 20 units (about half a metre) under where it was at the last
 	// recentre, standing again over 12

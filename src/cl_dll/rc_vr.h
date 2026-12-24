@@ -18,6 +18,7 @@ bool	RcVR_Init( void );
 
 // OpenVR is running: the VR paths are on
 bool	RcVR_Active( void );
+#define RCVR_HINTS "resource/vr_hints.txt"	// B643
 
 // the second eye's passes draw what the first eye drew: once-a-frame work is skipped (RcSmooth_RenderOnly)
 bool	RcVR_SecondEye( void );
