@@ -316,6 +316,10 @@ public:
 	void EXPORT AttemptToMaterialize( void );  // the weapon desires to become visible and tangible, if the game rules allow for it
 	CBaseEntity* Respawn ( void );// copy a weapon
 	void FallInit( void );
+	// ReCoF VR (B639): thrown or let go by hand (rc_vrweapon.cpp)
+	void RcToss( const Vector &vecFrom, const Vector &vecVelocity, const Vector &vecAngles, const Vector &vecHome );
+	void EXPORT RcTossTouch( CBaseEntity *pOther );
+	void EXPORT RcTossThink( void );
 	void CheckRespawn( void );
 	virtual int GetItemInfo(ItemInfo *p) { return 0; };	// returns 0 if struct not filled out
 	virtual BOOL CanDeploy( void ) { return TRUE; };

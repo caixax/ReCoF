@@ -1,0 +1,371 @@
+// ReCoF VR (B639): weapons that leave the hand and come back to it. The VR client (cl_dll rc_vr.cpp) sends
+//   rc_vr_weapon drop <hand> <offset 3> <velocity 3> <forward 3> <up 3>	hand 0: the weapon, 1: the second one of a pair
+//   rc_vr_weapon grab <entity> <offset 3>								a thing on the floor or a table, by hand
+// offset is the hand's from the eye. What may be dropped is the inventory's own rule (CBasePlayer::InventoryDrop); the
+// weapon is then the game's own dropped weapon, which flies, bounces and settles flat (CBasePlayerItem::RcToss)
+
+#include "extdll.h"
+#include "util.h"
+#include "cbase.h"
+#include "player.h"
+#include "monsters.h"
+#include "weapons.h"
+#include "gamerules.h"
+
+#include <stdlib.h>
+#include <string.h>
+
+#define RC_TOSS_SPEED	700		// units a second: a hard throw is about 400
+#define RC_TOSS_TIME	3		// seconds in the air before it comes back to the player's feet
+#define RC_TOSS_FAR		768		// farther than this from where it was thrown, or this much under it, it comes back too
+#define RC_TOSS_UNDER	160
+#define RC_HAND_REACH	90		// from the eye: the floor is 64 under a standing player's
+
+extern bool g_rgbRcVrHand[ 33 ];
+extern const char *GetClassnameForId[];
+extern int gmsgQSlotUpdate;
+
+CBaseEntity *g_pRcDropped;		// what CBasePlayer::DropPlayerItem put in the world
+
+static unsigned char s_rgQuick[ 33 ][ 32 ];	// the quick slots (bits) a dropped weapon was in, by its id
+
+// where a weapon's world model points as it lies: its barrel's or head's angle from the model's x axis, and which of its
+// sides is up (1: the right one, -1: the left)
+struct RcLie_t
+{
+	int		id;
+	float	angle;
+	int		side;
+};
+
+static const RcLie_t s_rgLie[] =
+{
+	{ 4, 28, 1 }, { 6, 88, 1 }, { 7, 25, 1 }, { 9, -90, -1 }, { 11, 180, 1 }, { 12, -15, 1 }, { 13, 105, 1 }, { 1, -90, 1 },
+	{ 16, 55, 1 }, { 18, 103, 1 }, { 19, -45, -1 }, { 23, 33, 1 }, { 26, -97, -1 }, { 27, -92, -1 },
+};
+
+// the world model's angles for a weapon held along f with its top towards u
+static Vector RcHeldAngles( int id, const Vector &f, const Vector &u )
+{
+	float a = 0;
+	int side = 1;
+	for ( int i = 0; i < (int)( sizeof( s_rgLie ) / sizeof( s_rgLie[ 0 ] ) ); i++ )
+	{
+		if ( s_rgLie[ i ].id == id )
+		{
+			a = s_rgLie[ i ].angle * ( M_PI / 180 );
+			side = s_rgLie[ i ].side;
+		}
+	}
+	// in the model: forward ( ca, sa, 0 ), top side * ( -sa, ca, 0 ); its right is then ( 0, 0, side )
+	float ca = cos( a ), sa = sin( a );
+	Vector r = CrossProduct( f, u );
+	Vector x = f * ca - u * ( side * sa );		// the model's axes in the world
+	Vector y = f * sa + u * ( side * ca );
+	Vector z = r * side;
+
+	// AngleMatrix the other way round; a studio model's pitch is up for positive angles
+	Vector angles;
+	float xy = sqrt( x.x * x.x + x.y * x.y );
+	angles.x = atan2( x.z, xy ) * ( 180 / M_PI );
+	if ( xy > 0.001 )
+	{
+		angles.y = atan2( x.y, x.x ) * ( 180 / M_PI );
+		angles.z = atan2( y.z, z.z ) * ( 180 / M_PI );
+	}
+	else
+	{
+		angles.y = atan2( -y.x, y.y ) * ( 180 / M_PI );
+		angles.z = 0;
+	}
+	return angles;
+}
+
+static float RcWrap( float a )
+{
+	a = fmod( a, 360.0f );
+	return a > 180 ? a - 360 : a < -180 ? a + 360 : a;
+}
+
+// off it goes: from the hand, with the hand's speed; vecHome is where it comes back to
+void CBasePlayerItem::RcToss( const Vector &vecFrom, const Vector &vecVelocity, const Vector &vecAngles, const Vector &vecHome )
+{
+	UTIL_SetOrigin( this, vecFrom );
+	pev->angles = vecAngles;
+	pev->velocity = vecVelocity;
+	pev->flags &= ~FL_ONGROUND;
+	pev->movetype = MOVETYPE_BOUNCE;
+	pev->solid = SOLID_TRIGGER;
+	pev->friction = 0.5;
+
+	// a lit flare has its own think
+	if ( FClassnameIs( pev, "weapon_flare" ) && pev->iuser1 == 1 )
+	{
+		pev->movetype = MOVETYPE_TOSS;
+		return;
+	}
+
+	float speed = vecVelocity.Length();
+	pev->avelocity = Vector( -speed * 1.2 - 40, RANDOM_FLOAT( -0.4, 0.4 ) * speed, RANDOM_FLOAT( -40, 40 ) );
+	pev->vuser4 = vecHome;
+	pev->air_finished = gpGlobals->time + RC_TOSS_TIME;
+
+	SetUse( &CBasePlayerItem::DefaultUse );		// it can be caught
+	m_iCurrCaps = CBaseEntity::ObjectCaps() | FCAP_IMPULSE_USE;
+	SetTouch( &CBasePlayerItem::RcTossTouch );
+	SetThink( &CBasePlayerItem::RcTossThink );
+	SetNextThink( 0.01 );
+}
+
+void CBasePlayerItem::RcTossTouch( CBaseEntity *pOther )
+{
+	if ( !pOther || !pOther->IsBSPModel() )
+		return;
+
+	// how hard it hits; the engine turns the speed round after this. Sliding, it meets the floor every frame, softly
+	float hit = -DotProduct( pev->velocity, gpGlobals->trace_plane_normal );
+	if ( gpGlobals->trace_plane_normal.z > 0.7 )
+	{
+		float slow = hit > 50 ? 0.7 : 1 - 5 * gpGlobals->frametime;
+		pev->velocity = pev->velocity * ( slow > 0 ? slow : 0 );
+		pev->avelocity = g_vecZero;		// RcTossThink lays it flat from here
+	}
+	else
+		pev->avelocity = pev->avelocity * -0.6;
+
+	if ( hit > 50 )
+	{
+		float vol = hit > 350 ? 1 : 0.3 + 0.7 * hit / 350;
+		EMIT_SOUND_DYN( ENT( pev ), CHAN_BODY, "weapons/generic_ammo_drop.wav", vol, ATTN_NORM, 0, RANDOM_LONG( 72, 88 ) );
+	}
+}
+
+void CBasePlayerItem::RcTossThink( void )
+{
+	if ( m_pPlayer )
+	{
+		SetThink( NULL );
+		return;
+	}
+	SetNextThink( 0.01 );
+
+	const bool bGround = ( pev->flags & FL_ONGROUND ) != 0;
+	const bool bHome = pev->vuser4 != g_vecZero;	// not saved with the game: without it, it stays where it is
+	bool bLost = !bGround && pev->air_finished < gpGlobals->time;
+	if ( bHome && ( bGround || pev->origin.z < pev->vuser4.z - RC_TOSS_UNDER ) )
+	{
+		Vector d = pev->origin - pev->vuser4;
+		int contents = UTIL_PointContents( pev->origin + Vector( 0, 0, 1 ) );
+		bLost = bLost || d.z < -RC_TOSS_UNDER || d.Length2D() > RC_TOSS_FAR || contents == CONTENTS_SOLID || contents == CONTENTS_SKY;
+	}
+	if ( bLost )
+	{
+		if ( bHome )
+			UTIL_SetOrigin( this, pev->vuser4 );
+		pev->velocity = pev->avelocity = g_vecZero;
+		pev->angles.x = pev->angles.z = 0;
+		pev->movetype = MOVETYPE_TOSS;
+		DROP_TO_FLOOR( ENT( pev ) );
+		Materialize();
+		return;
+	}
+
+	// flat, as the game's own lie, once it has met the floor
+	bool bFlat = pev->avelocity == g_vecZero;
+	if ( bFlat )
+	{
+		float step = 900 * gpGlobals->frametime;
+		float *rg[ 2 ] = { &pev->angles.x, &pev->angles.z };
+		for ( int i = 0; i < 2; i++ )
+		{
+			float a = RcWrap( *rg[ i ] );
+			*rg[ i ] = a > step ? a - step : a < -step ? a + step : 0;
+			bFlat = bFlat && *rg[ i ] == 0;
+		}
+	}
+	else if ( bGround )
+		pev->avelocity = g_vecZero;
+
+	if ( bGround && bFlat )
+	{
+		pev->velocity = g_vecZero;
+		pev->movetype = MOVETYPE_TOSS;
+		SetTouch( NULL );
+		Materialize();
+	}
+}
+
+static Vector RcVecArg( int i )
+{
+	Vector v( atof( CMD_ARGV( i ) ), atof( CMD_ARGV( i + 1 ) ), atof( CMD_ARGV( i + 2 ) ) );
+	for ( int k = 0; k < 3; k++ )
+	{
+		if ( !( v[ k ] > -8192 && v[ k ] < 8192 ) )	// and no NaN
+			v[ k ] = 0;
+	}
+	return v;
+}
+
+// the hand's place, no farther than an arm and not through a wall
+static Vector RcHandAt( CBasePlayer *pPlayer, Vector vecOffset )
+{
+	float len = vecOffset.Length();
+	if ( len > RC_HAND_REACH )
+		vecOffset = vecOffset * ( RC_HAND_REACH / len );
+	Vector vecEye = pPlayer->pev->origin + pPlayer->pev->view_ofs;
+	TraceResult tr;
+	UTIL_TraceLine( vecEye, vecEye + vecOffset, ignore_monsters, pPlayer->edict(), &tr );
+	if ( tr.flFraction >= 1.0 )
+		return vecEye + vecOffset;
+	return tr.vecEndPos + tr.vecPlaneNormal * 2;
+}
+
+static int RcInventorySlotOf( CBasePlayer *pPlayer, const char *pszClass )
+{
+	for ( int i = 1; i <= ( pPlayer->m_bThreeSlots ? 3 : 6 ); i++ )
+	{
+		const char *psz = STRING( pPlayer->inventorySlot[ i ] );
+		if ( strlen( psz ) > 1 && !strcmp( pszClass, pPlayer->GetDescriptionFromItem( "classname", (char *)psz ) ) )
+			return i;
+	}
+	return 0;
+}
+
+static char *RcQuickSel( CBasePlayer *pPlayer, int n )
+{
+	return n == 1 ? pPlayer->m_sQuickSel1 : n == 2 ? pPlayer->m_sQuickSel2 : pPlayer->m_sQuickSel3;
+}
+
+static void RcVrDrop( CBasePlayer *pPlayer )
+{
+	if ( CMD_ARGC() < 15 || !pPlayer->m_pActiveItem || pPlayer->b_GoingThroughADoor )
+		return;
+
+	const int hand = atoi( CMD_ARGV( 2 ) );
+	const bool bDual = FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_dualweapon" );
+	if ( hand && !bDual )
+		return;
+	int id = bDual ? ( hand ? pPlayer->m_iDualWeaponRightID : pPlayer->m_iDualWeaponLeftID ) : pPlayer->m_pActiveItem->m_iId;
+	int other = hand ? pPlayer->m_iDualWeaponLeftID : pPlayer->m_iDualWeaponRightID;
+	CBasePlayerWeapon *pWeapon = bDual ? pPlayer->GetPlayerWeapon( id ) : (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
+	if ( !pWeapon || id < 1 || id >= 32 || pWeapon->pev->iuser3 || pWeapon->pev->max_health == 2 )
+		return;		// those two kinds the game takes away for good when they are dropped
+
+	char szClass[ 64 ];
+	strncpy( szClass, STRING( pWeapon->pev->classname ), sizeof( szClass ) - 1 );
+	szClass[ sizeof( szClass ) - 1 ] = 0;
+	int slot = RcInventorySlotOf( pPlayer, szClass );
+	if ( !slot )
+		return;
+
+	unsigned char quick = 0;
+	for ( int n = 1; n <= 3; n++ )
+	{
+		if ( !strcmp( RcQuickSel( pPlayer, n ), szClass ) )
+			quick |= 1 << n;
+	}
+
+	g_pRcDropped = NULL;
+	pPlayer->InventoryDrop( slot );
+	CBaseEntity *pDropped = g_pRcDropped;
+	g_pRcDropped = NULL;
+	if ( !pDropped )
+		return;		// not here, not now: the game has said so
+
+	s_rgQuick[ pPlayer->entindex() ][ id ] = quick;
+
+	// of a pair, the other one stays in its hand
+	if ( bDual )
+	{
+		CBasePlayerWeapon *pOther = pPlayer->GetPlayerWeapon( other );
+		if ( pOther )
+		{
+			pPlayer->SwitchWeapon( pOther );
+			pPlayer->SetDualWieldWeapon( 0 );
+			pPlayer->m_iDualWeaponLeftAmmo = pPlayer->m_iDualWeaponRightAmmo = -2;
+		}
+	}
+
+	Vector vecVelocity = RcVecArg( 6 ), f = RcVecArg( 9 ), u = RcVecArg( 12 );
+	float speed = vecVelocity.Length();
+	if ( speed > RC_TOSS_SPEED )
+		vecVelocity = vecVelocity * ( RC_TOSS_SPEED / speed );
+	if ( f.Length() < 0.5 || u.Length() < 0.5 )
+		f = Vector( 1, 0, 0 ), u = Vector( 0, 0, 1 );
+	f = f.Normalize();
+	u = ( u - f * DotProduct( u, f ) ).Normalize();
+	( (CBasePlayerItem *)pDropped )->RcToss( RcHandAt( pPlayer, RcVecArg( 3 ) ), vecVelocity + pPlayer->pev->velocity,
+		RcHeldAngles( id, f, u ), pPlayer->pev->origin );
+}
+
+static void RcVrGrab( CBasePlayer *pPlayer )
+{
+	int index = atoi( CMD_ARGV( 2 ) );
+	if ( CMD_ARGC() < 6 || index <= gpGlobals->maxClients || index >= gpGlobals->maxEntities )
+		return;
+	edict_t *pent = INDEXENT( index );
+	if ( !pent || pent->free || !pent->pvPrivateData )
+		return;
+	CBaseEntity *pItem = CBaseEntity::Instance( pent );
+	if ( !pItem || pItem->pev->renderfx != 99 || ( pItem->pev->effects & EF_NODRAW ) || !( pItem->ObjectCaps() & FCAP_IMPULSE_USE ) )
+		return;		// 99: every weapon, clip and key that lies in the world
+
+	Vector vecHand = RcHandAt( pPlayer, RcVecArg( 3 ) );
+	Vector vecItem = pItem->pev->origin + Vector( 0, 0, 2 );
+	if ( ( vecItem - vecHand ).Length() > 44 )
+		return;
+	TraceResult tr;
+	UTIL_TraceLine( vecHand, vecItem, ignore_monsters, pPlayer->edict(), &tr );
+	if ( tr.flFraction < 1.0 && ( tr.vecEndPos - vecItem ).Length() > 6 )
+		return;
+
+	char szClass[ 64 ];
+	strncpy( szClass, STRING( pItem->pev->classname ), sizeof( szClass ) - 1 );
+	szClass[ sizeof( szClass ) - 1 ] = 0;
+	pItem->Use( pPlayer, pPlayer, USE_SET, 1 );
+
+	if ( strncmp( szClass, "weapon_", 7 ) || !pPlayer->HasNamedPlayerItem( szClass ) )
+		return;
+
+	// into the hand, and into the quick slots it was in if nothing else has them
+	int slot = RcInventorySlotOf( pPlayer, szClass );
+	if ( !pPlayer->m_pActiveItem || !FClassnameIs( pPlayer->m_pActiveItem->pev, szClass ) )
+		pPlayer->SelectItem( szClass );
+	for ( int id = 1; slot && id <= 27; id++ )
+	{
+		if ( !GetClassnameForId[ id ] || strcmp( GetClassnameForId[ id ], szClass ) )
+			continue;
+		unsigned char &quick = s_rgQuick[ pPlayer->entindex() ][ id ];
+		for ( int n = 1; n <= 3; n++ )
+		{
+			if ( !( quick & ( 1 << n ) ) || RcQuickSel( pPlayer, n )[ 0 ] )
+				continue;
+			strcpy( RcQuickSel( pPlayer, n ), szClass );
+			pPlayer->m_iQuickSlotSlot[ n ] = slot;
+			MESSAGE_BEGIN( MSG_ONE, gmsgQSlotUpdate, NULL, pPlayer->pev );
+				WRITE_BYTE( n );
+				WRITE_BYTE( slot );
+			MESSAGE_END();
+		}
+		quick = 0;
+	}
+}
+
+// true when pcmd is the VR client's command (run or refused)
+bool RcVrWeaponCommand( edict_t *pEntity, const char *pcmd )
+{
+	if ( strcmp( pcmd, "rc_vr_weapon" ) )
+		return false;
+
+	CBasePlayer *pPlayer = GetClassPtr( (CBasePlayer *)&pEntity->v );
+	int i = pPlayer ? pPlayer->entindex() : 0;
+	if ( i < 1 || i > 32 || !g_rgbRcVrHand[ i ] || !pPlayer->IsAlive() || pPlayer->m_bInPhoneCall || pPlayer->IsOnLadder() ||
+		( pPlayer->pev->flags & FL_FROZEN ) )
+		return true;
+
+	if ( FStrEq( CMD_ARGV( 1 ), "drop" ) )
+		RcVrDrop( pPlayer );
+	else if ( FStrEq( CMD_ARGV( 1 ), "grab" ) )
+		RcVrGrab( pPlayer );
+	return true;
+}

@@ -213,6 +213,11 @@ struct RcVrHand_t
 };
 static RcVrHand_t	s_rgHand[ 2 ];						// 0 left, 1 right
 static int			s_iGun = 1;							// B638: the hand that has the weapon; the other one is free or has the second item
+static int			s_rgLastZone[ 2 ];					// the holster each hand is in (RcVrHolster)
+static bool			s_rgbGripped[ 2 ];					// B639, rc_vr_holdgrip: the hand's grip holds what it has, and lets it go
+static float		s_rgflGripTime[ 2 ];				// seconds the grip has been down
+static float		s_flNextHeld;						// seconds the next weapon's button has been down
+static float		s_rgThrow[ 2 ][ 3 ];				// the hand's fastest movement of the last tenth of a second, game units a second
 static bool			s_rgbGripTaken[ 2 ];				// this press of the grip took something: it is no button until it is let go
 static float		s_flMotion;							// 0 to 1: how much the stick moves or turns the player (vignette)
 static bool			s_bTwoHand;
@@ -289,7 +294,7 @@ static float		s_flBothGrips;
 
 static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_hand_fwd, *rc_vr_hand_right,
 	*rc_vr_hand_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
-	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_debug;
+	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_holdgrip, *rc_vr_debug;
 
 extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
@@ -473,6 +478,7 @@ bool RcVR_Init( void )
 	rc_vr_handscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_handscale", "1", FCVAR_ARCHIVE );
 	rc_vr_roomscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_roomscale", "1", FCVAR_ARCHIVE );
 	rc_vr_mainhand		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_mainhand", "1", FCVAR_ARCHIVE );
+	rc_vr_holdgrip		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_holdgrip", "0", FCVAR_ARCHIVE );
 	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
 	for ( int c = 0; c < RCVC_COUNT; c++ )
 	{
@@ -1819,6 +1825,8 @@ static void RcVrReleaseButtons( void )
 {
 	for ( int b = 0; b < RCVB_COUNT; b++ )
 		RcVrButton( b, false );
+	s_rgbGripped[ 0 ] = s_rgbGripped[ 1 ] = false;	// a grip opened over a menu lets nothing fall
+	s_flNextHeld = 0;
 	// a control still held when the game takes over again is no new press
 	for ( int c = 0; c < RCVC_COUNT; c++ )
 		s_rgCtlDown[ c ] = true;
@@ -2059,6 +2067,11 @@ void RcVR_Pulse( int us )
 	RcVrBuzz( RcVrMainHand(), us );
 }
 
+static bool RcVrSlotFull( int n )
+{
+	return strlen( n == 1 ? gHUD.m_szInventoryWeapon1_guess : n == 2 ? gHUD.m_szInventoryWeapon2_guess : gHUD.m_szInventoryWeapon3_guess ) > 1;
+}
+
 // the quick slot holster a hand is in: 1 right hip, 2 left hip, 3 over the right shoulder, 0 none. The
 // body faces where the head faces; the hips are rc_vr_hip_drop metres under the eyes
 static int RcVrHolster( const RcVrHand_t &R )
@@ -2140,6 +2153,130 @@ static void RcVrPassWeapon( void )
 	}
 }
 
+// B639: what a hand holds leaves it, with the hand's speed (hl.dll rc_vrweapon.cpp)
+static void RcVrLetGo( int h )
+{
+	const RcVrHand_t &H = s_rgHand[ h ];
+	if ( !H.valid || !RcVrHands_Holds( h ) )
+		return;
+	char sz[ 256 ];
+	const float *t = s_rgThrow[ h ];
+	_snprintf( sz, sizeof( sz ), "rc_vr_weapon drop %d %.1f %.1f %.1f %.0f %.0f %.0f %.2f %.2f %.2f %.2f %.2f %.2f\n", h == s_iGun ? 0 : 1,
+		H.pos[ 0 ] - s_rgGameEye[ 0 ], H.pos[ 1 ] - s_rgGameEye[ 1 ], H.pos[ 2 ] - s_rgGameEye[ 2 ], t[ 0 ], t[ 1 ], t[ 2 ],
+		H.fwd[ 0 ], H.fwd[ 1 ], H.fwd[ 2 ], H.up[ 0 ], H.up[ 1 ], H.up[ 2 ] );
+	sz[ sizeof( sz ) - 1 ] = 0;
+	gEngfuncs.pfnServerCmd( sz );
+	RcVrBuzz( h, 1000 );
+	if ( h == s_iGun && RcVrHands_Holds( !h ) )
+		s_iGun = !h;	// of a pair, the other one stays where it is
+}
+
+// B639: the things in the world within reach of each hand (20 cm from the model's box): weapons, clips, keys; 0 for none.
+// renderfx 99 is what the game gives them all
+static void RcVrInReach( int *rgItem )
+{
+	rgItem[ 0 ] = rgItem[ 1 ] = 0;
+	float rgBest[ 2 ] = { 0.2f * rc_vr_scale->value, 0.2f * rc_vr_scale->value };
+	cl_entity_t *pLocal = gEngfuncs.GetLocalPlayer();
+	if ( !pLocal )
+		return;
+	for ( int i = gEngfuncs.GetMaxClients() + 1; i < 2048; i++ )
+	{
+		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( i );
+		if ( !ent )
+			break;
+		if ( ent->curstate.renderfx != 99 || ent->curstate.messagenum != pLocal->curstate.messagenum || !ent->model ||
+			ent->model->type != mod_studio || ( ent->curstate.effects & EF_NODRAW ) )
+			continue;
+		float d[ 3 ] = { ent->origin[ 0 ] - s_rgGameEye[ 0 ], ent->origin[ 1 ] - s_rgGameEye[ 1 ], ent->origin[ 2 ] - s_rgGameEye[ 2 ] };
+		if ( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] > 160 * 160 )
+			continue;
+		studiohdr_t *hdr = (studiohdr_t *)IEngineStudio.Mod_Extradata( ent->model );
+		if ( !hdr || hdr->numseq < 1 )
+			continue;
+		const mstudioseqdesc_t *seq = (const mstudioseqdesc_t *)( (byte *)hdr + hdr->seqindex );
+		float a = ent->angles[ 1 ] * RCVR_PI / 180, ca = cosf( a ), sa = sinf( a );
+		for ( int h = 0; h < 2; h++ )
+		{
+			if ( !s_rgHand[ h ].valid )
+				continue;
+			const float *p = s_rgHand[ h ].pos;
+			float x = p[ 0 ] - ent->origin[ 0 ], y = p[ 1 ] - ent->origin[ 1 ];
+			float local[ 3 ] = { x * ca + y * sa, -x * sa + y * ca, p[ 2 ] - ent->origin[ 2 ] };
+			float sum = 0;
+			for ( int k = 0; k < 3; k++ )
+			{
+				// a hand on the real floor may be a little under the game's
+				float lo = seq->bbmin[ k ] - ( k == 2 ? 6 : 0 ), hi = seq->bbmax[ k ];
+				float out = local[ k ] < lo ? lo - local[ k ] : local[ k ] > hi ? local[ k ] - hi : 0;
+				sum += out * out;
+			}
+			if ( sqrtf( sum ) < rgBest[ h ] )
+			{
+				rgBest[ h ] = sqrtf( sum );
+				rgItem[ h ] = i;
+			}
+		}
+	}
+}
+
+// B639: the hands take things from the world by their grips, a buzz when one is within reach
+static void RcVrGrabItems( void )
+{
+	static int s_rgLast[ 2 ];
+	int rgItem[ 2 ];
+	RcVrInReach( rgItem );
+	for ( int h = 0; h < 2; h++ )
+	{
+		const RcVrHand_t &H = s_rgHand[ h ];
+		if ( rgItem[ h ] && rgItem[ h ] != s_rgLast[ h ] )
+			RcVrBuzz( h, 1200 );
+		s_rgLast[ h ] = rgItem[ h ];
+		if ( !rgItem[ h ] || s_rgbGripTaken[ h ] || s_bTwoHand || !RcVrPressed( H, vr::k_EButton_Grip ) || RcVrWasPressed( H, vr::k_EButton_Grip ) )
+			continue;
+		s_rgbGripTaken[ h ] = true;
+		char sz[ 96 ];
+		_snprintf( sz, sizeof( sz ), "rc_vr_weapon grab %d %.1f %.1f %.1f\n", rgItem[ h ], H.pos[ 0 ] - s_rgGameEye[ 0 ],
+			H.pos[ 1 ] - s_rgGameEye[ 1 ], H.pos[ 2 ] - s_rgGameEye[ 2 ] );
+		sz[ sizeof( sz ) - 1 ] = 0;
+		gEngfuncs.pfnServerCmd( sz );
+		RcVrBuzz( h, 2500 );
+		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( rgItem[ h ] );
+		if ( strstr( ent->model->name, "/w_" ) )
+			s_iGun = h;		// a weapon goes into the hand that took it
+	}
+}
+
+// B639, rc_vr_holdgrip: a closed grip holds what the hand has, and opening it lets it fall, or gives it to the other hand
+// if that one has it too. Until its first grip a weapon stays in the hand, and in a holster it is not dropped
+static void RcVrGripHold( void )
+{
+	for ( int h = 0; h < 2; h++ )
+	{
+		if ( !rc_vr_holdgrip->value || !s_bOwnView || !RcVrHands_Holds( h ) || !s_rgHand[ h ].valid )
+		{
+			s_rgbGripped[ h ] = false;
+			continue;
+		}
+		if ( RcVrPressed( s_rgHand[ h ], vr::k_EButton_Grip ) )
+		{
+			s_rgbGripped[ h ] = true;
+			continue;
+		}
+		if ( !s_rgbGripped[ h ] )
+			continue;
+		s_rgbGripped[ h ] = false;
+		if ( h == s_iGun && !RcVrHands_Holds( !h ) && RcVrPressed( s_rgHand[ !h ], vr::k_EButton_Grip ) &&
+			( s_bTwoHand || s_rgbGripTaken[ !h ] ) )
+		{
+			RcVrChangeHands();
+			return;
+		}
+		if ( !s_rgLastZone[ h ] )
+			RcVrLetGo( h );
+	}
+}
+
 void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bAim )
 {
 	if ( !s_bActive )
@@ -2195,7 +2332,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 
 	// both grips held 1.5 s: recentre
-	if ( RcVrPressed( L, vr::k_EButton_Grip ) && RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand )
+	if ( RcVrPressed( L, vr::k_EButton_Grip ) && RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand && !s_rgbGripped[ 0 ] && !s_rgbGripped[ 1 ] )
 	{
 		s_flBothGrips += frametime;
 		if ( s_flBothGrips > 1.5f )
@@ -2265,14 +2402,33 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		bSwing = now < s_flSwingUntil;
 	}
 
+	// B639: how fast each hand moves, for a throw, and how long its grip has been down
+	for ( int h = 0; h < 2; h++ )
+	{
+		s_rgflGripTime[ h ] = RcVrPressed( s_rgHand[ h ], vr::k_EButton_Grip ) ? s_rgflGripTime[ h ] + frametime : 0;
+		float now[ 3 ] = { 0, 0, 0 }, *kept = s_rgThrow[ h ];
+		if ( s_rgHand[ h ].valid && s_rgHand[ h ].index < vr::k_unMaxTrackedDeviceCount )
+			RcVrDirToGame( s_rgPoses[ s_rgHand[ h ].index ].vVelocity.v, now, s_flTurnYaw );
+		float fade = 1 - 8 * frametime;
+		if ( fade < 0 )
+			fade = 0;
+		for ( int i = 0; i < 3; i++ )
+		{
+			now[ i ] *= rc_vr_scale->value;
+			kept[ i ] *= fade;
+		}
+		if ( now[ 0 ] * now[ 0 ] + now[ 1 ] * now[ 1 ] + now[ 2 ] * now[ 2 ] > kept[ 0 ] * kept[ 0 ] + kept[ 1 ] * kept[ 1 ] + kept[ 2 ] * kept[ 2 ] )
+			memcpy( kept, now, sizeof( now ) );
+	}
+	if ( s_bOwnView )
+		RcVrGrabItems();
+
 	// a grip in a holster takes its quick slot into that hand (a buzz when the hand comes into one); elsewhere it is a button
-	static int s_rgLastZone[ 2 ];
 	for ( int h = 0; h < 2; h++ )
 	{
 		const RcVrHand_t &hand = s_rgHand[ h ];
 		int zone = rc_vr_holsters->value ? RcVrHolster( hand ) : 0;
-		const char *pszSlot = zone == 1 ? gHUD.m_szInventoryWeapon1_guess : zone == 2 ? gHUD.m_szInventoryWeapon2_guess : gHUD.m_szInventoryWeapon3_guess;
-		if ( strlen( pszSlot ) <= 1 )
+		if ( zone && !RcVrSlotFull( zone ) )
 			zone = 0;	// nothing in it
 		if ( zone && zone != s_rgLastZone[ h ] )
 			RcVrBuzz( h, 800 );
@@ -2287,6 +2443,8 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		s_iGun = h;
 		s_rgbGripTaken[ h ] = true;
 	}
+
+	RcVrGripHold();
 
 	// crouching for real crouches the player: the head 20 units (about half a metre) under where it was at the last
 	// recentre, standing again over 12
@@ -2310,11 +2468,14 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	{
 		bool bDown = RcVrControl( c, L.state, R.state );
 		if ( c == RCVC_LG )
-			bDown = bDown && !RcVrPressed( R, vr::k_EButton_Grip ) && !s_bTwoHand && !s_rgbGripTaken[ 0 ];	// with both grips: recentre
+			bDown = bDown && ( !RcVrPressed( R, vr::k_EButton_Grip ) || s_rgbGripped[ 1 ] ) && !s_bTwoHand && !s_rgbGripTaken[ 0 ];	// with both grips: recentre
 		else if ( c == RCVC_RG )
 			bDown = bDown && !s_bTwoHand && !s_rgbGripTaken[ 1 ];
 		else if ( c == RCVC_A )
 			bDown = bDown && !s_bSkipLatch;
+		// a grip that holds a weapon is its button only as it closes
+		if ( ( c == RCVC_LG && s_rgbGripped[ 0 ] && s_rgflGripTime[ 0 ] > 0.1f ) || ( c == RCVC_RG && s_rgbGripped[ 1 ] && s_rgflGripTime[ 1 ] > 0.1f ) )
+			bDown = false;
 		int act = c == RCVC_Y && !bMenuBound ? RCVB_MENU : RcVrBindNow( c );
 		if ( bDown )
 		{
@@ -2323,6 +2484,23 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 				rgPress[ act ] = true;
 		}
 		s_rgCtlDown[ c ] = bDown;
+	}
+	// B639: the next weapon's button held 0.3 s (a buzz) and let go drops or throws the weapon; a shorter press is the next
+	// weapon, as it is let go
+	rgPress[ RCVB_NEXTSLOT ] = false;
+	if ( rgHeld[ RCVB_NEXTSLOT ] )
+	{
+		if ( s_flNextHeld < 0.3f && s_flNextHeld + frametime >= 0.3f && RcVrHands_Holds( s_iGun ) && s_bOwnView )
+			RcVrBuzz( s_iGun, 3000 );
+		s_flNextHeld += frametime;
+	}
+	else if ( s_flNextHeld > 0 )
+	{
+		if ( s_flNextHeld >= 0.3f && RcVrHands_Holds( s_iGun ) && s_bOwnView )
+			RcVrLetGo( s_iGun );
+		else
+			rgPress[ RCVB_NEXTSLOT ] = true;
+		s_flNextHeld = 0;
 	}
 	if ( rgHeld[ RCVB_ATTACK ] && !s_rgButtonDown[ RCVB_ATTACK ] )
 		RcVrBuzz( s_iGun, 2000 );
@@ -2347,7 +2525,13 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 		}
 		int slot = act;
 		if ( act == RCVB_NEXTSLOT )
-			slot = RCVB_SLOT1 + s_iQuickSlot % 3;
+		{
+			// B639: the next one with something in it: a dropped weapon leaves its slot empty
+			int n = s_iQuickSlot % 3;
+			for ( int i = 0; i < 2 && !RcVrSlotFull( n + 1 ); i++ )
+				n = ( n + 1 ) % 3;
+			slot = RCVB_SLOT1 + n;
+		}
 		if ( slot >= RCVB_SLOT1 && slot <= RCVB_SLOT3 )
 			s_iQuickSlot = slot - RCVB_SLOT1 + 1;
 		char cmd[ 32 ];

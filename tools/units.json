@@ -672,6 +672,10 @@
           "source": "src/dlls/rc_cheats.cpp"
         },
         {
+          "name": "dlls/rc_vrweapon",
+          "source": "src/dlls/rc_vrweapon.cpp"
+        },
+        {
           "name": "dlls/rc_coop",
           "source": "src/dlls/rc_coop.cpp"
         },
@@ -1308,6 +1312,7 @@
           "dlls/weapons",
           "dlls/world",
           "dlls/rc_cheats",
+          "dlls/rc_vrweapon",
           "dlls/rc_coop",
           "dlls/rc_svprof",
           "dlls/rc_achieve",

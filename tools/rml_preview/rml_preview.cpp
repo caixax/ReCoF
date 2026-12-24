@@ -160,7 +160,7 @@ int main( int argc, char **argv )
 	if ( Rml::DataModelConstructor model = context->CreateDataModel( "vr" ) )
 	{
 		static const struct { const char *name; float value; } rgVr[] = { { "snapturn", 45 }, { "turnspeed", 180 }, { "vignette", 0 },
-			{ "movehand", 0 }, { "roomscale", 1 }, { "physcrouch", 1 }, { "twohand", 1 }, { "holsters", 1 }, { "swing", 2.2f }, { "handshots", 1 }, { "mainhand", 1 }, { "aimpitch", 35 }, { "hand_fwd", 0 }, { "hand_up", 0 },
+			{ "movehand", 0 }, { "roomscale", 1 }, { "physcrouch", 1 }, { "twohand", 1 }, { "holsters", 1 }, { "swing", 2.2f }, { "handshots", 1 }, { "mainhand", 1 }, { "holdgrip", 0 }, { "aimpitch", 35 }, { "hand_fwd", 0 }, { "hand_up", 0 },
 			{ "handscale", 1 }, { "lefthand", 1 }, { "hud_dist", 1.6f }, { "hud_width", 1.5f }, { "menu_dist", 1.8f }, { "menu_width", 2.2f },
 			{ "mirror", 1 }, { "renderscale", 1 }, { "msaa", 4 } };
 		for ( const auto &c : rgVr )

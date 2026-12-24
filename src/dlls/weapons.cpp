@@ -596,6 +596,7 @@ void W_Precache(void)
 	PRECACHE_SOUND ("weapons/melee_hit.wav");
 
 	// weapon switch
+	PRECACHE_SOUND ("weapons/generic_ammo_drop.wav");	// ReCoF VR (B639): a weapon on the floor
 	PRECACHE_SOUND ("weapons/sleeve_generic1.wav");
 	PRECACHE_SOUND ("weapons/sleeve_generic2.wav");
 	PRECACHE_SOUND ("weapons/sleeve_generic3.wav");

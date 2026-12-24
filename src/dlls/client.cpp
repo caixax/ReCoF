@@ -978,6 +978,7 @@ extern float g_flWeaponCheat;
 
 // Use CMD_ARGV,  CMD_ARGV, and CMD_ARGC to get pointers the character string command.
 bool RcCheatCommand( edict_t *pEntity, const char *pcmd );	// ReCoF (B317), rc_cheats.cpp
+bool RcVrWeaponCommand( edict_t *pEntity, const char *pcmd );	// ReCoF VR (B639), rc_vrweapon.cpp
 bool RcStat_Command( edict_t *pEntity, const char *pcmd );	// ReCoF (B624), rc_runstat.cpp
 void RcStat_Frame( void );
 
@@ -1015,7 +1016,7 @@ void ClientCommand( edict_t *pEntity )
 	// ReCoF (B317): the practice commands (rc_ch_*, rc_set_angles)
 	if ( RcStat_Command( pEntity, pcmd ) )	// ReCoF (B624)
 		return;
-	if ( RcCheatCommand( pEntity, pcmd ) )
+	if ( RcCheatCommand( pEntity, pcmd ) || RcVrWeaponCommand( pEntity, pcmd ) )
 		return;
 
 	entvars_t *pev = &pEntity->v;

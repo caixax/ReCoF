@@ -10715,6 +10715,8 @@ int CBasePlayer :: GetCustomDecalFrames( void )
 // DropPlayerItem - drop the named item, or if no name,
 // the active item.
 //=========================================================
+extern CBaseEntity *g_pRcDropped;	// ReCoF VR (B639): what this put in the world, for rc_vrweapon.cpp to throw
+
 void CBasePlayer::DropPlayerItem ( char *pszItemName, int inventoryslot )
 {
 	bool activeitem = false;
@@ -10863,6 +10865,7 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName, int inventoryslot )
 						}
 
 						pWeapon->pev->armorvalue = 666;
+						g_pRcDropped = pWeapon;
 					}
 					else
 					{
@@ -10910,6 +10913,7 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName, int inventoryslot )
 							DROP_TO_FLOOR( ENT( pEntity->pev ) );
 
 							pEntity->pev->armorvalue = 666;
+							g_pRcDropped = pEntity;
 						}
 					}
 
@@ -10972,6 +10976,7 @@ void CBasePlayer::DropPlayerItem ( char *pszItemName, int inventoryslot )
 								DROP_TO_FLOOR( ENT( pEntity->pev ) );
 
 								pEntity->pev->armorvalue = 666;
+								g_pRcDropped = pEntity;
 
 								if ( m_rgAmmo[ GetClassPtr( (CFlare *)pWeapon->pev )->m_iPrimaryAmmoType ] <= 0 && pWeapon->pev->iuser1 > 0 )
 								{
