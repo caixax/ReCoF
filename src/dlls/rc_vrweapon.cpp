@@ -2,6 +2,7 @@
 //   rc_vr_weapon drop <hand> <offset 3> <velocity 3> <forward 3> <up 3>	hand 0: the weapon, 1: the second one of a pair
 //   rc_vr_weapon grab <entity> <offset 3>								a thing on the floor or a table, by hand
 //   rc_vr_weapon mag <out|lost|back|in|own|rack|fix>					B640: the magazine, see RcVrMag
+//   rc_vr_weapon mag <open|shut|round|rack|fix|hand 0|hand 1>			B641: round by round, see RcVrRounds
 // offset is the hand's from the eye. What may be dropped is the inventory's own rule (CBasePlayer::InventoryDrop); the
 // weapon is then the game's own dropped weapon, which flies, bounces and settles flat (CBasePlayerItem::RcToss)
 
@@ -367,9 +368,17 @@ int gmsgRcVrMag;	// player.cpp registers it: the weapon's id, m_iRcMag and the r
 
 static float s_rgflVrSeen[ 33 ];	// when the player last sent a gun in his hand
 
+static bool s_rgbWorks[ 33 ];		// B641: his hand works the pump and the bolt after each shot
+
 static bool RcHasMagazine( int id )
 {
 	return id == 3 || id == 7 || id == 9 || id == 14 || id == 19 || id == 23 || id == 26 || id == 27;
+}
+
+// B641: the shotgun, the rifle and the revolver
+static bool RcByRounds( int id )
+{
+	return id == 4 || id == 11 || id == 21;
 }
 
 static void RcMagFix( CBasePlayerWeapon *pWeapon )
@@ -381,9 +390,64 @@ static void RcMagFix( CBasePlayerWeapon *pWeapon )
 	pWeapon->m_iRcMag = pWeapon->m_iRcMagRounds = 0;
 }
 
+// B641: guns that are loaded round by round. m_iRcMag is 1 with the bolt or the cylinder open and 2 when the pump or the
+// bolt has to be worked; until it is 0 the gun does not fire (RcVrMagFrame), and its rounds stay where the game has them
+//   open, shut	the bolt or the cylinder
+//   round		one goes in from the reserve: into an open one, or into the shotgun at any time
+//   rack		the pump, or the bolt back and forward
+//   hand		who works them after a shot: the hand (1) or the gun by itself, as in the flat game (0)
+static void RcVrRounds( CBasePlayer *pPlayer, CBasePlayerWeapon *pWeapon, const char *psz )
+{
+	const int id = pWeapon->m_iId;
+	int &reserve = pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ];
+	int &state = pWeapon->m_iRcMag;
+
+	if ( !strcmp( psz, "hand" ) )
+		s_rgbWorks[ pPlayer->entindex() ] = atoi( CMD_ARGV( 3 ) ) != 0;
+	else if ( !strcmp( psz, "open" ) && id != 4 && state != 1 )
+		state = 1;
+	else if ( !strcmp( psz, "round" ) && ( id == 4 || state == 1 ) && pWeapon->m_iClip < pWeapon->iMaxClip() && reserve > 0 )
+	{
+		if ( id == 4 && !pWeapon->m_iClip && s_rgbWorks[ pPlayer->entindex() ] )
+			state = 2;		// the first shell has to be pumped into the barrel
+		pWeapon->m_iClip++;
+		reserve--;
+		pPlayer->TabulateAmmo();
+	}
+	else if ( ( !strcmp( psz, "shut" ) && state == 1 ) || ( !strcmp( psz, "rack" ) && state == 2 ) || !strcmp( psz, "fix" ) )
+	{
+		state = 0;
+		if ( id == 21 )
+		{
+			pWeapon->pev->body = pWeapon->m_iClip;
+			( (CRevolver *)pWeapon )->SetCylinder();
+		}
+		else if ( pWeapon->m_flNextPrimaryAttack > gpGlobals->time + 0.15 )
+			pWeapon->m_flNextPrimaryAttack = gpGlobals->time + 0.15;	// it was waiting for the animation's own
+	}
+}
+
+// B641: a shot of the shotgun or the rifle (their PrimaryAttack): true when the hand works the pump or the bolt, and
+// throws the empty case out with it (the client)
+bool RcVrWorkByHand( CBasePlayerWeapon *pWeapon )
+{
+	int i = pWeapon->m_pPlayer ? pWeapon->m_pPlayer->entindex() : 0;
+	if ( i < 1 || i > 32 || !s_rgbWorks[ i ] || !g_rgbRcVrHand[ i ] )
+		return false;
+	pWeapon->m_iRcMag = 2;
+	return true;
+}
+
 static void RcVrMag( CBasePlayer *pPlayer, const char *psz )
 {
 	CBasePlayerWeapon *pWeapon = (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
+	if ( pWeapon && RcByRounds( pWeapon->m_iId ) && pWeapon->m_iPrimaryAmmoType >= 0 )
+	{
+		RcVrRounds( pPlayer, pWeapon, psz );
+		return;
+	}
+	if ( !strcmp( psz, "hand" ) && pPlayer->entindex() <= 32 )
+		s_rgbWorks[ pPlayer->entindex() ] = false;
 	if ( !pWeapon || !RcHasMagazine( pWeapon->m_iId ) || pWeapon->m_fInReload || pWeapon->m_iPrimaryAmmoType < 0 )
 		return;
 	int &reserve = pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ];
@@ -462,7 +526,8 @@ void RcVrMagFrame( CBasePlayer *pPlayer )
 		RcMagFix( pPlayer->GetPlayerWeapon( pPlayer->m_iDualWeaponRightID ) );
 		return;
 	}
-	if ( !bVr || !RcHasMagazine( pWeapon->m_iId ) )
+	const bool bRounds = RcByRounds( pWeapon->m_iId );
+	if ( !bVr || ( !RcHasMagazine( pWeapon->m_iId ) && !bRounds ) )
 	{
 		RcMagFix( pWeapon );	// a save from the headset played without it
 		return;
@@ -475,18 +540,31 @@ void RcVrMagFrame( CBasePlayer *pPlayer )
 		pWeapon->m_iRcMag = pWeapon->m_iRcMagRounds = 0;
 	}
 
+	if ( bRounds )
+	{
+		// the reload button's own reload, or a pump that works by itself again
+		if ( ( pPlayer->pev->button & IN_RELOAD ) || ( pWeapon->m_iRcMag == 2 && !s_rgbWorks[ i ] ) )
+			pWeapon->m_iRcMag = 0;
+		if ( pWeapon->m_iRcMag && ( pPlayer->m_afButtonPressed & IN_ATTACK ) )
+		{
+			pPlayer->m_afButtonPressed &= ~IN_ATTACK;
+			pWeapon->PlayEmptySound();
+		}
+	}
+
 	static int s_rgSent[ 33 ];
 	static float s_rgflSent[ 33 ];
 	int reserve = pWeapon->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ] : 0;
 	reserve = pWeapon->m_iId == 23 || reserve > 255 ? 255 : reserve < 0 ? 0 : reserve;
-	int now = pWeapon->m_iId | pWeapon->m_iRcMag << 8 | reserve << 16;
+	int state = pWeapon->m_iRcMag | ( s_rgbWorks[ i ] ? 8 : 0 );
+	int now = pWeapon->m_iId | state << 8 | reserve << 16;
 	if ( now == s_rgSent[ i ] && gpGlobals->time < s_rgflSent[ i ] + 1 && gpGlobals->time >= s_rgflSent[ i ] )
 		return;
 	s_rgSent[ i ] = now;
 	s_rgflSent[ i ] = gpGlobals->time;
 	MESSAGE_BEGIN( MSG_ONE, gmsgRcVrMag, NULL, pPlayer->pev );
 		WRITE_BYTE( pWeapon->m_iId );
-		WRITE_BYTE( pWeapon->m_iRcMag );
+		WRITE_BYTE( state );
 		WRITE_BYTE( reserve );
 	MESSAGE_END();
 }

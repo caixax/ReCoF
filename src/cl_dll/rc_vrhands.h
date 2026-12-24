@@ -35,8 +35,17 @@ bool	RcVrHands_ByHandle( int h );
 // the barrel over the grip: how far to the left and up of the hand it is, in units; palm as below
 bool	RcVrHands_Muzzle( int h, float palm, float &left, float &up );
 
-// B640: a gun whose magazine is loaded by hand; NULL for every other weapon and for models of someone's own whose
-// bones have other names. Its measures are in centimetres from the grip, forward, left and up
+// how a gun is loaded by hand
+enum
+{
+	RCVG_MAG,		// B640: a magazine, and a slide after an empty one
+	RCVG_TUBE,		// B641: shell by shell, and a pump after each shot (the shotgun)
+	RCVG_CYLINDER,	// round by round with the cylinder out (the revolver)
+	RCVG_BOLT,		// round by round with the bolt open, and the bolt after each shot (the rifle)
+};
+
+// B640: a gun that is loaded by hand; NULL for every other weapon and for models of someone's own whose bones have other
+// names. Its measures are in centimetres from the grip, forward, left and up
 struct RcVrMagGun_t
 {
 	const char	*name, *mag, *mag2, *slide;	// in the model's file name; its bones (and theirs)
@@ -45,7 +54,14 @@ struct RcVrMagGun_t
 	float		travel;						// how far the slide or the charging handle comes back
 	bool		bLocks;						// its slide stays back when it is empty, by the animation
 	const char	*out, *in, *back, *forward;	// sounds, in weapons/
-	const char	*floor;						// the magazine on the floor, in models/ammo/
+	const char	*floor;						// the magazine on the floor, or its empty case, in models/
+	int			kind;						// RCVG_
+	const char	*slide2;					// another bone that goes with the slide, or NULL
+	const char	*work;						// the animation that works the pump, the bolt or the cylinder: closed at the
+	int			from, to;					// first of these frames, open at the last
+	const char	*shell;						// and one that has the loose shell (mag) turned as it goes in, or NULL
+	int			shellAt;
+	float		load[ 3 ];					// where the rounds go in
 	float		hold[ 3 ];					// where a hand holds the magazine, as it sits in the gun
 	float		magLo[ 3 ], magHi[ 3 ], slideLo[ 3 ], slideHi[ 3 ];
 };
@@ -56,9 +72,11 @@ enum
 	RCVM_IN,		// in the gun, or drop centimetres out of it
 	RCVM_GONE,
 	RCVM_HAND,		// in the other hand
+	RCVM_ANIM,		// the weapon's own animation moves everything
 };
-// how the gun in hand h is drawn: its magazine, and its slide pull centimetres back
-void	RcVrHands_Mag( int h, int iWhere, float drop, float pull );
+// how the gun in hand h is drawn: its magazine (or a round), and its slide, pump or bolt pull centimetres back; a
+// cylinder is out at travel. rounds and cases are how many are in it to be seen
+void	RcVrHands_Mag( int h, int iWhere, float drop, float pull, int rounds, int cases );
 // a place in the game as the gun has it: centimetres from the grip, forward, left and up
 void	RcVrHands_InGun( int h, const RcVrHandPose_t &pose, float palm, const float *point, float *cm );
 // the same the other way round

@@ -250,6 +250,8 @@ void CShotgun::PrimaryAttack( void )
 
 	SetThink( &CShotgun::LolShell );
 	pev->nextthink = gpGlobals->time + 0.45;
+	if ( RcVrWorkByHand( this ) )
+		SetThink( NULL );	// ReCoF VR (B641): the shell leaves with the pump
 
 	MESSAGE_BEGIN( MSG_ONE, gmsgParticle, NULL, m_pPlayer->pev );
 		WRITE_SHORT( entindex() );

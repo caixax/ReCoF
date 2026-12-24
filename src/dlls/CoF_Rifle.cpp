@@ -524,7 +524,7 @@ void CRifle::PrimaryAttack( void )
 		m_flNextBoltPullTime = gpGlobals->time + 0.66;
 	}
 
-	m_iWantToEjectShell = 1;
+	m_iWantToEjectShell = RcVrWorkByHand( this ) ? 0 : 1;	// ReCoF VR (B641)
 	m_flNextShellEjectTime = gpGlobals->time + 0.76;
 
 	m_pPlayer->m_iExtraSoundTypes = bits_SOUND_COMBAT;

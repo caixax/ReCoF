@@ -73,6 +73,8 @@ bool	RcVR_LeftItem( void );
 
 // GameStudioModelRenderer.cpp: a model drawn without its events (the second eye, the hands)
 bool	RcVR_NoEvents( struct cl_entity_s *ent );
+// B641, entity.cpp: the pump's and the bolt's sounds in a shot's animation, when the hand works them
+bool	RcVR_NoGunSound( const struct cl_entity_s *ent, const char *psz );
 
 // StudioModelRenderer.cpp, after a model's bones are set up: the hands and what they hold go to the controllers
 void	RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bonetransform )[ 128 ][ 3 ][ 4 ], float ( *lighttransform )[ 128 ][ 3 ][ 4 ] );

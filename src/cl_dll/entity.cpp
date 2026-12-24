@@ -1000,6 +1000,8 @@ void DLLEXPORT HUD_StudioEvent( const struct mstudioevent_s *event, const struct
 	case 5004:
 		{
 		const char *pszOptions = event->options;
+		if ( RcVR_NoGunSound( entity, pszOptions ) )
+			break;	// ReCoF VR (B641)
 
 		if ( gHUD.m_Ammo.m_pWeapon && ( gHUD.m_Ammo.m_pWeapon->iId == 20 || gHUD.m_Ammo.m_pWeapon->iId == 23 || gHUD.m_Ammo.m_pWeapon->iId == 26
 			|| gHUD.m_Ammo.m_pWeapon->iId == 3 || gHUD.m_Ammo.m_pWeapon->iId == 9 || gHUD.m_Ammo.m_pWeapon->iId == 27 || gHUD.m_Ammo.m_pWeapon->iId == 7

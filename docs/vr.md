@@ -52,7 +52,15 @@ Reloading by hand, for the guns with a magazine (Glock, P345, VP70, TMP, M16, FA
 3. In: bring it up to the gun; it goes in by itself.
 4. If the gun was empty, the slide or the charging handle: take it with the free hand's grip, pull it back and let go. A does it too.
 
-The round in the chamber stays, so a gun with its magazine out still fires once. The rifle, the revolver, the shotgun, two pistols at once and weapon models with other bones reload with the button. Reload in the settings (`rc_vr_reload 0`) gives the button's reload to all of them.
+The round in the chamber stays, so a gun with its magazine out still fires once. Two pistols at once and weapon models with other bones reload with the button.
+
+The guns that are loaded round by round take their rounds from the backpack too: the free hand behind its own shoulder, its grip closed, gets a handful, and with it held at the gun one goes in every half second.
+
+- Shotgun: hold the pump with the free hand (its grip in front of the gun), pull it back and push it forward after each shot; the empty shell flies out as it goes back. Shells go in under it, at any time. The first shell of an empty gun has to be pumped in.
+- Rifle: take the bolt with the free hand's grip, pull it back and push it forward after each shot. Left back, the rifle is open for its rounds.
+- Revolver: A swings the cylinder out and the empty cases fall; the rounds go in; A, a flick of the gun to the side or a push of the free hand shuts it.
+
+A works the pump and the bolt too, and until they are worked the trigger only clicks. With Pump and bolt on By itself (`rc_vr_pump 0`) the gun does it after each shot, as in the flat game. Reload in the settings (`rc_vr_reload 0`) gives the button's reload to all of them.
 
 Holsters: a hand at the right hip, the left hip or over the right shoulder, then its grip, takes quick slot 1, 2 or 3 into that hand; the controller buzzes when the hand comes into one. A quick slot with nothing in it is no holster. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
 
@@ -89,7 +97,8 @@ Holsters: a hand at the right hip, the left hip or over the right shoulder, then
 | `rc_vr_bind_lt`, `_lg`, `_x`, `_y`, `_ls`, `_rt`, `_rg`, `_a`, `_b`, `_rs`, `_ru`, `_rd` | see Controls | What a control does (left trigger, left grip, X, Y, left stick click, right trigger, right grip, A, B, right stick click, right stick up, right stick down): attack, attack2, attack3, use, reload, jump, duck, sprint, dodge, inventory, objectives, toggle, nextslot, slot1, slot2, slot3, flashlight, menu or none |
 | `rc_vr_mainhand` | 1 | The hand that has the weapon at first and points at menus: 1 right, 0 left |
 | `rc_vr_holdgrip` | 0 | 0: a weapon stays in the hand; 1: it is held by the closed grip and falls when that opens |
-| `rc_vr_reload` | 1 | 1: magazine guns are reloaded by hand; 0: with the button |
+| `rc_vr_reload` | 1 | 1: guns are reloaded by hand; 0: with the button |
+| `rc_vr_pump` | 1 | 1: the hand works the shotgun's pump and the rifle's bolt after each shot; 0: they work by themselves |
 | `rc_vr_lefthand` | 1 | Shows the hand without the weapon |
 | `rc_vr_twohand` | 1 | Both hands on the gun with the free hand's grip |
 | `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at (and nothing can be dropped, picked up or reloaded by hand) |
