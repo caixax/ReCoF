@@ -3646,10 +3646,16 @@ void CBasePlayer::PlayerUse ( void )
 
 	UTIL_MakeVectors ( pev->v_angle );// so we know which way we are facing
 
+	// ReCoF VR (B646): the hand points, so the line is from the hand: from the eyes, beside and over it, a button 8 units
+	// high was missed and the big door next to it was used
+	Vector vecUse = pev->origin + pev->view_ofs;
+	if ( entindex() > 0 && entindex() <= 32 && g_rgbRcVrHand[ entindex() ] )
+		vecUse = GetGunPosition();
+
 	//LRC- try to get an exact entity to use.
 	// (is this causing "use-buttons-through-walls" problems? Surely not!)
-	UTIL_TraceLine( pev->origin + pev->view_ofs,
-					pev->origin + pev->view_ofs + (gpGlobals->v_forward * PLAYER_SEARCH_RADIUS),
+	UTIL_TraceLine( vecUse,
+					vecUse + (gpGlobals->v_forward * PLAYER_SEARCH_RADIUS),
 					dont_ignore_monsters, ENT(pev), &tr );
 	if (tr.pHit)
 	{
@@ -3673,12 +3679,12 @@ void CBasePlayer::PlayerUse ( void )
 				{
 					Vector mins, maxs;
 					pMonster->ExtractBbox(pMonster->pev->sequence, mins, maxs);
-					vecLOS = (((mins + maxs) * 0.5) + pMonster->pev->origin - (pev->origin + pev->view_ofs));
+					vecLOS = (((mins + maxs) * 0.5) + pMonster->pev->origin - vecUse);
 					vecLOS = UTIL_ClampVectorToBox( vecLOS, ((mins + maxs) * 0.5) );
 				}
 				else
 				{
-					vecLOS = (VecBModelOrigin( pObject->pev ) - (pev->origin + pev->view_ofs));
+					vecLOS = (VecBModelOrigin( pObject->pev ) - vecUse);
 
 					// This essentially moves the origin of the target to the corner nearest the player to test to see
 					// if it's "hull" is in the view cone
@@ -3700,8 +3706,8 @@ void CBasePlayer::PlayerUse ( void )
 
 	if (!pObject) // buz - try distance use
 	{
-		UTIL_TraceLine( pev->origin + pev->view_ofs,
-				pev->origin + pev->view_ofs + (gpGlobals->v_forward * PLAYER_DISTUSE_RADIUS),
+		UTIL_TraceLine( vecUse,
+				vecUse + (gpGlobals->v_forward * PLAYER_DISTUSE_RADIUS),
 				dont_ignore_monsters, ENT(pev), &tr );
 		if (tr.pHit)
 		{
