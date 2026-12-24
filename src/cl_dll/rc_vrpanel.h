@@ -26,11 +26,24 @@ struct RcVrPanel_t
 	float	x, y, w, h;				// in the window, pixels from its top left corner
 	float	width;					// how wide it is in the world, metres
 	int		iOpaque;				// how it is drawn (rc_vr.cpp RcVrDrawScreen)
+	bool	bKeys;					// it takes text: it comes with a keyboard
 };
 
 // the panel that is open, RCVP_NONE for none; its backdrop, made to hide the rest of a flat screen, is put away
 int		RcVrPanel_Find( RcVrPanel_t &panel );
 // as its own cross or its "no"
 void	RcVrPanel_Close( void );
+
+// B647: the keyboard under the computer. A place on it is from its bottom left corner, 0 to 1
+#define RCVK_WIDE	0.46f			// metres
+#define RCVK_W		1152			// its picture
+#define RCVK_H		452
+// the key there, -1 for none, and the key's corners
+int		RcVrKeys_At( float u, float v, float *rect );
+void	RcVrKeys_Press( int key );
+// the computer opened: the user name is ready to be typed
+void	RcVrKeys_Open( void );
+// the picture, RCVK_W by RCVK_H, bottom row first, blue green red alpha
+bool	RcVrKeys_Picture( unsigned char *bits );
 
 #endif // RC_VRPANEL_H

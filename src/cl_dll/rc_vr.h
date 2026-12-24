@@ -68,7 +68,8 @@ bool	RcVR_SkipMesh( int iMeshes, void *pStudioHeader, const void *pSubModel, con
 bool	RcVR_IsHand( struct cl_entity_s *ent );
 
 // B636, GameStudioModelRenderer.cpp: before a model is drawn, the depth range of the weapon model
-void	RcVR_ModelDepth( struct cl_entity_s *ent );
+// after: once it is drawn
+void	RcVR_ModelDepth( struct cl_entity_s *ent, bool bAfter = false );
 // the left hand's flashlight, lantern or second weapon (head shield type 3) is drawn after the weapon model
 bool	RcVR_LeftItem( void );
 

@@ -107,10 +107,14 @@ int R_StudioDrawModel( int flags )
 			g_StudioRenderer.StudioDrawHeadShield();	// ReCoF VR (B636): the left hand's, not in a pass over everything
 		return iResult;
 	}
-	if ( flags & STUDIO_RENDER )
-		RcVR_ModelDepth( IEngineStudio.GetCurrentEntity() );	// ReCoF VR (B636)
+	if ( !( flags & STUDIO_RENDER ) )
+		return g_StudioRenderer.StudioDrawModel( flags );
 
-	return g_StudioRenderer.StudioDrawModel( flags );
+	cl_entity_t *pRcEnt = IEngineStudio.GetCurrentEntity();
+	RcVR_ModelDepth( pRcEnt );	// ReCoF VR (B636)
+	int iRcResult = g_StudioRenderer.StudioDrawModel( flags );
+	RcVR_ModelDepth( pRcEnt, true );
+	return iRcResult;
 }
 
 /*
