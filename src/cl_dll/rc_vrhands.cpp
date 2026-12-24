@@ -454,12 +454,12 @@ bool RcVrHands_ByHandle( int h )
 	return RcVrHands_Holds( h ) && s_rgHeld[ h ].iKind == RCVH_HANDLE;
 }
 
-bool RcVrHands_Muzzle( float palm, float &left, float &up )
+bool RcVrHands_Muzzle( int h, float palm, float &left, float &up )
 {
-	if ( !RcVrHands_Holds( 1 ) || !s_rgHeld[ 1 ].bMuzzle )
+	if ( !RcVrHands_Holds( h ) || !s_rgHeld[ h ].bMuzzle )
 		return false;
-	left = s_rgHeld[ 1 ].muzzle[ 1 ] * palm;
-	up = s_rgHeld[ 1 ].muzzle[ 2 ] * palm;
+	left = s_rgHeld[ h ].muzzle[ 1 ] * palm;
+	up = s_rgHeld[ h ].muzzle[ 2 ] * palm;
 	return true;
 }
 
@@ -632,21 +632,31 @@ bool RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones
 		if ( held.iSrc == h && held.bFingers[ h ] )
 			fingers = held.fingers[ h ];
 		else
-			flIndex = 0.75f, flGrip = 0.85f, flThumb = 0.8f;
+			flIndex = 0.5f + 0.5f * pose[ h ].trigger, flGrip = 0.85f, flThumb = 0.8f;
 	}
-	else if ( !h && bTwoHand && RcVrHands_Holds( 1 ) && s_rgHeld[ 1 ].iKind == RCVH_BARREL && s_rgHeld[ 1 ].palm[ 0 ] > 0 && pose[ 1 ].valid )
+	else if ( bTwoHand && RcVrHands_Holds( !h ) && s_rgHeld[ !h ].iKind == RCVH_BARREL && s_rgHeld[ !h ].palm[ !s_rgHeld[ !h ].iSrc ] > 0 && pose[ !h ].valid )
 	{
-		// on the gun of the other hand, where its model has it
-		const RcVhHeld_t &held = s_rgHeld[ 1 ];
-		const RcMat_t &r = held.frame[ held.iSrc ], &l = held.frame[ 0 ];
+		// on the gun of the other hand, where its model has it; B638: the right hand on a gun in the left one is the
+		// mirror picture of that, on the gun's other side
+		const RcVhHeld_t &held = s_rgHeld[ !h ];
+		const RcMat_t &r = held.frame[ held.iSrc ];
+		RcMat_t l;
+		memcpy( l, held.frame[ !held.iSrc ], sizeof( l ) );
+		if ( held.iSrc == h )
+		{
+			l[ 1 ][ 0 ] = -l[ 1 ][ 0 ], l[ 1 ][ 1 ] = -l[ 1 ][ 1 ], l[ 1 ][ 2 ] = -l[ 1 ][ 2 ];
+			l[ 1 ][ 3 ] = 2 * r[ 1 ][ 3 ] - l[ 1 ][ 3 ];
+		}
 		float c[ 3 ] = { r[ 0 ][ 3 ], r[ 1 ][ 3 ], r[ 2 ][ 3 ] }, p[ 3 ] = { l[ 0 ][ 3 ], l[ 1 ][ 3 ], l[ 2 ][ 3 ] };
 		RcMat_t rot, place;
-		RcVhItemRot( 1, pose[ 1 ], rot );
-		RcVhPlace( rot, palm / held.palm[ held.iSrc ] * held.flLonger, c, pose[ 1 ].pos, place );
+		RcVhItemRot( !h, pose[ !h ], rot );
+		RcVhPlace( rot, palm / held.palm[ held.iSrc ] * held.flLonger, c, pose[ !h ].pos, place );
 		RcVhPoint( place, p, pos );
 		RcVhRot( rot, l, false, hand );
-		if ( held.bFingers[ 0 ] )
-			fingers = held.fingers[ 0 ];
+		if ( held.iSrc != h && held.bFingers[ h ] )
+			fingers = held.fingers[ h ];
+		else
+			flIndex = flGrip = 0.7f, flThumb = 0.6f;
 	}
 
 	mstudiobone_t *pbones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );

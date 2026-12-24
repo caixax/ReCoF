@@ -12,7 +12,7 @@ The HUD and the menus have the window's shape in the headset, so a 16:9 window g
 
 ## The menu
 
-The main menu is on a crossing of the city in the rain, with streets on every side. The game makes that map itself the first time, from your own `cryoffear/maps/c_city.bsp` (`maps/c_game_menu_vr.bsp`, about 15 MB; delete it whenever you like, it is made again). The menu hangs in the street beside you: point with the right hand and press its trigger.
+The main menu is on a crossing of the city in the rain, with streets on every side. The game makes that map itself the first time, from your own `cryoffear/maps/c_city.bsp` (`maps/c_game_menu_vr.bsp`, about 15 MB; delete it whenever you like, it is made again). The menu hangs in the street beside you: point with the right hand (or the left one, see Main hand) and press its trigger.
 
 - **VR settings** has the comfort settings, the hands and the picture, without the console. **Controls** shows what every button does and changes it: point at a row to see the button on the controllers, click it and choose what it should do. **Game options** opens the game's own Options.
 - In a level, Y opens the same menu over the paused game: Resume, Load game, Main menu, VR settings, Controls, Game options, Quit.
@@ -29,27 +29,29 @@ These are the defaults; the VR menu's Controls page changes what the triggers, t
 | Left stick click | Sprint (hold) | |
 | Right stick left or right | Snap turn (`rc_vr_snapturn` degrees; 0 for smooth turning at `rc_vr_turnspeed`) | |
 | Right stick up or down | Jump or crouch | Scroll |
-| Right trigger | Fire; a melee weapon also attacks when the right hand swings | Click where the laser points |
+| Right trigger | Fire; a melee weapon also attacks when its hand swings | Click where the laser points |
 | Left trigger | Secondary attack (aim down the sights) | |
-| Right grip | Use; at a holster, take its quick slot | |
-| Left grip | Dodge; with the left hand in front of the gun, hold it with both hands | |
+| Right grip | Use; at a holster, take its quick slot; at a weapon in the left hand, hold it too or take it | |
+| Left grip | Dodge; at a holster, take its quick slot; with the left hand in front of the gun, hold it with both hands; at the weapon's grip, take it | |
 | A | Reload; held half a second in a cutscene, skips it | |
 | B | Next quick slot | Back |
 | X | Inventory | Close the inventory (whichever button has it) |
 | Y | The VR menu, the game paused (Y also when no button has the menu) | Back |
 | Both grips held 1.5 s | Recenter (also `rc_vr_recenter`) | |
 
-Holsters: the right hand at the right hip, the left hip or over the right shoulder, then the right grip, takes quick slot 1, 2 or 3; the controller buzzes when the hand comes into one. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
+Either hand can have the weapon. To change hands, close the free hand's grip at the weapon's own and draw the hands apart, or, with both hands on it, press the grip of the hand that has it. With something in each hand, the grip of the hand with the second one, pressed beside the other, makes them change places. The two triggers go with the weapon: the hand that has it fires, the other has the left trigger's action. Main hand in the settings (`rc_vr_mainhand`) says which hand has it at first and which one points at menus.
+
+Holsters: a hand at the right hip, the left hip or over the right shoulder, then its grip, takes quick slot 1, 2 or 3 into that hand; the controller buzzes when the hand comes into one. A quick slot with nothing in it is no holster. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
 
 ## What it does
 
 - Each eye is drawn on its own with the headset's projection, through the engine's own view loop; 4x multisampling; the second eye repeats the first one's picture without running the frame's effects again.
 - The head moves the eyes from where the game puts the player's eye (leaning stays a lean; after a step of about 20 cm in the room the body walks under the head, and stops at walls). The stick turns the world round the head; a scene's camera turns the world while the head looks round in it.
 - The hands and the weapons are separate. Both hands are always the same ones, from `v_actions.mdl` (the doctor's in his campaign): open, closed or pointing as the fingers are on the trigger and the grip. Each weapon model is drawn without the hands that are part of it, held still at the grip while its slide, magazine, bolt or blade still move, and the hand closes round it as in the weapon's own resting animation. A gun points along the aim; an axe, a knife or the phone stands in the fist; the lantern hangs from the hand. Nothing is copied or shipped: the game's own models are split as they are drawn.
-- The palm sits where SteamVR says each kind of controller is held. The left hand has its own controller, with the flashlight, the lantern or the second weapon in it.
-- With the left grip held in front of a gun, the left hand goes on the gun where its model has it; right beside a pistol it holds the pistol without turning it; with an axe or a hammer the handle runs through both hands.
+- The palm sits where SteamVR says each kind of controller is held. The free hand has its own controller, with the flashlight, the lantern or the second weapon in it.
+- With the free hand's grip held in front of a gun, that hand goes on the gun where its model has it (the right one on the other side, as in a mirror); right beside a pistol it holds the pistol without turning it; with an axe or a hammer the handle runs through both hands.
 - Shots leave from the gun in the hand, on its barrel's line, and go where it points (the server takes the gun's position from each command and never fires through a wall between the eye and the hand): a red dot marks the spot. No 2D crosshair or sniper scope overlay in VR.
-- The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the right hand. The VR menu is glass: the street, or the level, shows between its panels. With the game's own menu, its dialogs or the console open in a level, the panel shows the game flat with the menu over it, in a dark room.
+- The HUD hangs in front of the head with its dark parts see-through; menus, the inventory, keypads and the console are on a fixed panel, used with a laser from the main hand. The VR menu is glass: the street, or the level, shows between its panels. With the game's own menu, its dialogs or the console open in a level, the panel shows the game flat with the menu over it, in a dark room.
 - Hands and weapons are scaled to a real palm (Cry of Fear's are drawn far bigger than life, for the eye). The fire axe, the sledgehammer, the pickaxe and the shotgun, which are small for their hands, are drawn 1.25 to 1.7 times longer.
 - No screen noise or zoom blur in VR.
 - A button still held when a menu or a panel opens or closes counts only after it is let go (X that closes the inventory does not open it again, the trigger that clicks a menu does not fire).
@@ -72,8 +74,9 @@ Holsters: the right hand at the right hip, the left hip or over the right should
 | `rc_vr_hidearms` | 1 | 0 shows the hands' arms |
 | `rc_vr_handscale` | 1 | The size of the hands and of what they hold (1: a palm of 9.7 cm) |
 | `rc_vr_bind_lt`, `_lg`, `_x`, `_y`, `_ls`, `_rt`, `_rg`, `_a`, `_b`, `_rs`, `_ru`, `_rd` | see Controls | What a control does (left trigger, left grip, X, Y, left stick click, right trigger, right grip, A, B, right stick click, right stick up, right stick down): attack, attack2, attack3, use, reload, jump, duck, sprint, dodge, inventory, objectives, toggle, nextslot, slot1, slot2, slot3, flashlight, menu or none |
-| `rc_vr_lefthand` | 1 | Shows the left hand |
-| `rc_vr_twohand` | 1 | Both hands on the gun with the left grip |
+| `rc_vr_mainhand` | 1 | The hand that has the weapon at first and points at menus: 1 right, 0 left |
+| `rc_vr_lefthand` | 1 | Shows the hand without the weapon |
+| `rc_vr_twohand` | 1 | Both hands on the gun with the free hand's grip |
 | `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at |
 | `rc_vr_swing` | 2.2 | Metres a second a swing needs to hit with a melee weapon (0: off) |
 | `rc_vr_holsters`, `rc_vr_hip_drop` | 1, 0.6 | The holsters, and how far under the eyes the hips are, in metres |

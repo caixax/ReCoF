@@ -33,12 +33,12 @@ bool	RcVrHands_HasHands( int h );
 // it is held by a handle, as an axe or a knife, not pointed as a gun
 bool	RcVrHands_ByHandle( int h );
 // the barrel over the grip: how far to the left and up of the hand it is, in units; palm as below
-bool	RcVrHands_Muzzle( float palm, float &left, float &up );
+bool	RcVrHands_Muzzle( int h, float palm, float &left, float &up );
 
 // a model's bones (already set up, in the game) moved into the hand; palm: a palm's length in units (wrist to
 // knuckles), which sizes everything; scale: what the bones were scaled by, for the lighting
 bool	RcVrHands_ItemBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, float palm, float &scale );
-// one hand of the hands' model; bTwoHand: the left hand holds the gun of the right one
+// one hand of the hands' model; bTwoHand: a free hand holds the gun of the other one
 bool	RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, bool bTwoHand, bool bArms, float palm, float &scale );
 
 // a mesh of a weapon model that is a hand, a glove or a sleeve
