@@ -324,7 +324,11 @@ static void RcVrGrab( CBasePlayer *pPlayer )
 	char szClass[ 64 ];
 	strncpy( szClass, STRING( pItem->pev->classname ), sizeof( szClass ) - 1 );
 	szClass[ sizeof( szClass ) - 1 ] = 0;
+	// B644: the game's rules give a weapon only to who has the use button down (CGameRules::CanHavePlayerItem)
+	const int pressed = pPlayer->m_afButtonPressed;
+	pPlayer->m_afButtonPressed |= IN_USE;
 	pItem->Use( pPlayer, pPlayer, USE_SET, 1 );
+	pPlayer->m_afButtonPressed = pressed;
 
 	if ( strncmp( szClass, "weapon_", 7 ) || !pPlayer->HasNamedPlayerItem( szClass ) )
 		return;
