@@ -16,6 +16,7 @@
 #include "AnimalStatue_guess.h"
 #include "Save_guess.h"
 #include "Yesno_guess.h"
+#include "Padlock_guess.h"
 #include "rc_client.h"
 #include "rc_vrpanel.h"
 
@@ -25,7 +26,8 @@
 int RcVrPanel_Find( RcVrPanel_t &panel )
 {
 	panel.kind = RCVP_NONE;
-	panel.bKeys = false;
+	panel.iKeys = RCVK_NONE;
+	panel.keysW = panel.keysH = 0;
 	if ( !gViewPort )
 		return RCVP_NONE;
 
@@ -48,13 +50,26 @@ int RcVrPanel_Find( RcVrPanel_t &panel )
 		RC_PANEL( RCVP_SAVE, gViewPort->m_pSave_guess->m_pImagePanel_guess, NULL, 0.38f, 2 );
 	else if ( RC_OPEN( m_pYesno_guess ) )
 		RC_PANEL( RCVP_YESNO, gViewPort->m_pYesno_guess->m_pImagePanel_guess, NULL, 0.38f, 2 );
+	else if ( RC_OPEN( m_pPadlock_guess ) )
+		RC_PANEL( RCVP_PADLOCK, gViewPort->m_pPadlock_guess->m_pButtons_guess, NULL, 0.2f, 3 );
 #undef RC_OPEN
 #undef RC_PANEL
 	if ( !part )
 		return panel.kind = RCVP_NONE;
 	if ( back )
 		back->setVisible( false );
-	panel.bKeys = panel.kind == RCVP_COMPUTER && !gViewPort->m_pComputer_guess->m_iLoggedOn_guess;
+	if ( panel.kind == RCVP_COMPUTER && !gViewPort->m_pComputer_guess->m_iLoggedOn_guess )
+	{
+		panel.iKeys = RCVK_KEYBOARD;
+		panel.keysW = 0.46f;
+		panel.keysH = panel.keysW * RCVK_H / RCVK_W;
+	}
+	else if ( panel.kind == RCVP_PADLOCK )
+	{
+		panel.iKeys = RCVK_DIALS;
+		panel.keysW = 21 * RCVK_PAD_UNIT;
+		panel.keysH = 17.6f * RCVK_PAD_UNIT;
+	}
 
 	int x, y, w, h;
 	part->getBounds( x, y, w, h );
@@ -80,6 +95,7 @@ void RcVrPanel_Close( void )
 	case RCVP_STATUE:		gViewPort->m_pAnimalStatue_guess->ActionSignal( 1 ); break;
 	case RCVP_SAVE:			gViewPort->m_pSave_guess->ActionSignal( 3 ); break;
 	case RCVP_YESNO:		gViewPort->m_pYesno_guess->ActionSignal( 3 ); break;
+	case RCVP_PADLOCK:		gViewPort->m_pPadlock_guess->ActionSignal( 5 ); break;
 	}
 }
 
@@ -103,8 +119,20 @@ static const struct { int col, row, wide; wchar_t label[ 6 ]; char ch; } s_rgKey
 };
 #define RCVK_KEYS	( (int)( sizeof( s_rgKeys ) / sizeof( s_rgKeys[ 0 ] ) ) )
 
-int RcVrKeys_At( float u, float v, float *rect )
+int RcVrKeys_At( int iKeys, float u, float v, float *rect )
 {
+	if ( iKeys == RCVK_DIALS )
+	{
+		// four, one over the other
+		int k = (int)( ( 1 - v ) * 4 );
+		if ( u < 0 || u > 1 || v < 0 || v > 1 || k > 3 )
+			return -1;
+		rect[ 0 ] = 0.2f;							// what the padlock's window shows of it
+		rect[ 1 ] = 1 - ( k + 0.86f ) / 4;
+		rect[ 2 ] = 0.8f;
+		rect[ 3 ] = 1 - ( k + 0.14f ) / 4;
+		return k;
+	}
 	float x = u * RCVK_W - RCVK_EDGE, y = ( 1 - v ) * RCVK_H - RCVK_EDGE;
 	for ( int k = 0; k < RCVK_KEYS; k++ )
 	{
@@ -134,7 +162,10 @@ void RcVrKeys_Open( void )
 void RcVrKeys_Press( int key )
 {
 	RcVrPanel_t panel;
-	if ( key < 0 || key >= RCVK_KEYS || RcVrPanel_Find( panel ) != RCVP_COMPUTER || !panel.bKeys )
+	RcVrPanel_Find( panel );
+	if ( panel.iKeys == RCVK_DIALS && key >= 0 )
+		gViewPort->m_pPadlock_guess->ActionSignal( key + 1 );
+	if ( key < 0 || key >= RCVK_KEYS || panel.iKeys != RCVK_KEYBOARD )
 		return;
 	CComputer *pc = gViewPort->m_pComputer_guess;
 	const bool bPassword = pc->m_pPassword_guess->hasFocus();

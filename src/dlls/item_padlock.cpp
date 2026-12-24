@@ -34,6 +34,7 @@ public:
 LINK_ENTITY_TO_CLASS( item_padlock, CItemPadlock );
 
 bool RcCoop_Story( void );	// ReCoF story co-op (rc_coop.cpp)
+extern bool g_rgbRcVrHand[ 33 ];	// ReCoF VR: this player aims with a hand (player.cpp)
 
 // ReCoF story co-op (B386): the player who has the padlock open (euser1, set by Use), or NULL once he has left the
 // game; in single player, and for a padlock opened before this (an older save), the first player as before
@@ -67,6 +68,7 @@ void CItemPadlock::Spawn( void )
 void CItemPadlock::Finished( void )
 {
 	CBaseEntity *pPlayer = RcPadlockUser( this );
+	pev->euser2 = NULL;
 
 	// ReCoF story co-op (B386): the padlock is nobody's again; its target fires even when the one who solved it left
 	if ( RcCoop_Story() && pev->euser1 )
@@ -130,6 +132,7 @@ int GetRotationForNumber( int number )
 void CItemPadlock::Cancel( void )
 {
 	CBaseEntity *pPlayer = RcPadlockUser( this );
+	pev->euser2 = NULL;
 
 	if ( RcCoop_Story() )
 		pev->euser1 = NULL;	// ReCoF story co-op (B386): free for a teammate
@@ -285,7 +288,11 @@ void CItemPadlock::Use( CBaseEntity *pActivator, CBaseEntity *pCaller, USE_TYPE 
 	pev->fuser3 = pPlayer->m_iPadlockNumber[3];
 	pev->fuser4 = pPlayer->m_iPadlockNumber[4];
 
-	SET_VIEW( pPlayer->edict(), pEntity->edict() );
+	// ReCoF VR (B648): the padlock comes to the player instead of the view going to it (rc_vr.cpp). client.cpp sends it to him
+	if ( pPlayer->entindex() <= 32 && g_rgbRcVrHand[ pPlayer->entindex() ] )
+		pev->euser2 = pPlayer->edict();
+	else
+		SET_VIEW( pPlayer->edict(), pEntity->edict() );
 
 	MESSAGE_BEGIN( MSG_ONE, gmsgPadlock, NULL, pPlayer->pev );
 		WRITE_BYTE( 1 );

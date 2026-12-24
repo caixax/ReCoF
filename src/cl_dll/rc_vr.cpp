@@ -1801,11 +1801,48 @@ static void RcVrPoses( RcVrHandPose_t *pose )
 	}
 }
 
+// B648: the padlock of the level, which is in a dark room of its own, before the player. The server sends it to who has it open
+static cl_entity_t s_PadEnt;
+static void RcVrPadlock( void )
+{
+	s_PadEnt.model = NULL;
+	if ( s_Object.kind != RCVP_PADLOCK || !RcVrHmdValid() )
+		return;
+	const cl_entity_t *pad = NULL;
+	for ( int i = 1; i < 2048; i++ )
+	{
+		cl_entity_t *e = gEngfuncs.GetEntityByIndex( i );
+		if ( e && e->model && !strcmp( e->model->name, "models/items/padlock.mdl" ) && ( !pad || e->curstate.messagenum > pad->curstate.messagenum ) )
+			pad = e;
+	}
+	if ( !pad )
+		return;
+	s_PadEnt = *pad;
+	const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	float t[ 3 ], g[ 3 ], f[ 3 ] = { s_rgKeysPose[ 0 ][ 2 ], s_rgKeysPose[ 1 ][ 2 ], s_rgKeysPose[ 2 ][ 2 ] };
+	for ( int i = 0; i < 3; i++ )
+		t[ i ] = s_rgKeysPose[ i ][ 3 ] - hmd.m[ i ][ 3 ] + ( s_rgKeysPose[ i ][ 1 ] * RCVK_PAD_DIALS - f[ i ] * RCVK_PAD_FRONT ) * RCVK_PAD_UNIT;
+	RcVrDirToGame( t, g, s_flBaseYaw );
+	for ( int i = 0; i < 3; i++ )
+		s_PadEnt.origin[ i ] = s_rgHeadGame[ i ] + g[ i ] * rc_vr_scale->value;
+	RcVrDirToGame( f, g, s_flBaseYaw );
+	s_PadEnt.angles[ 0 ] = asinf( g[ 2 ] ) * 180 / RCVR_PI;
+	s_PadEnt.angles[ 1 ] = atan2f( g[ 1 ], g[ 0 ] ) * 180 / RCVR_PI;
+	s_PadEnt.angles[ 2 ] = 0;
+	VectorCopy( s_PadEnt.origin, s_PadEnt.curstate.origin );
+	VectorCopy( s_PadEnt.angles, s_PadEnt.curstate.angles );
+	s_PadEnt.curstate.scale = RCVK_PAD_UNIT * rc_vr_scale->value;
+	s_PadEnt.curstate.movetype = MOVETYPE_NONE;
+	if ( !gEngfuncs.CL_CreateVisibleEntity( ET_NORMAL, &s_PadEnt ) )
+		s_PadEnt.model = NULL;
+}
+
 void RcVR_CreateEntities( void )
 {
 	s_rgHandEnt[ 0 ].model = s_rgHandEnt[ 1 ].model = NULL;
 	if ( !s_bActive )
 		return;
+	RcVrPadlock();
 
 	// what the hands hold this frame: the weapon model, and the second thing of a dual weapon in the other one
 	const bool bOn = RcVrHandsOn() && RcVrHmdValid();
@@ -1950,7 +1987,7 @@ void RcVR_AdjustBones( struct cl_entity_s *ent, void *pStudioHeader, float ( *bo
 #define RCVR_FRONT	0.25f
 void RcVR_ModelDepth( struct cl_entity_s *ent, bool bAfter )
 {
-	if ( RcVR_IsHand( ent ) )
+	if ( RcVR_IsHand( ent ) || ent == &s_PadEnt )
 	{
 		if ( !bAfter )
 			gl.glGetFloatv( GL_DEPTH_RANGE, s_rgDepthRange );
@@ -3863,7 +3900,8 @@ static void RcVrPlaceObject( void )
 	// between 20 and 45 degrees down: at the height of the eyes the arm gets tired and the hand hides the keys
 	// (the computer has its keyboard there)
 	up = bLock ? d[ 1 ] / flat : -0.36f;
-	if ( up > ( s_Object.bKeys ? -0.1f : -0.36f ) ) up = s_Object.bKeys ? -0.1f : -0.36f;
+	const float most = s_Object.iKeys == RCVK_KEYBOARD ? -0.1f : s_Object.iKeys == RCVK_DIALS ? -0.62f : -0.36f;	// (the padlock is over its buttons)
+	if ( up > most ) up = most;
 	if ( up < -1 ) up = -1;
 	const float len = sqrtf( 1 + up * up ), f[ 3 ] = { d[ 0 ] / flat / len, up / len, d[ 2 ] / flat / len };
 	const float r[ 3 ] = { -d[ 2 ] / flat, 0, d[ 0 ] / flat };
@@ -3900,7 +3938,7 @@ static void RcVrPlaceObject( void )
 	// B647: the keyboard from the bottom of the screen towards the player, 50 degrees flatter
 	if ( s_Object.kind == RCVP_COMPUTER )
 	{
-		const float a = 50 * RCVR_PI / 180, ca = cosf( a ), sa = sinf( a ), kh = RCVK_WIDE * RCVK_H / RCVK_W;
+		const float a = 50 * RCVR_PI / 180, ca = cosf( a ), sa = sinf( a ), kh = 0.46f * RCVK_H / RCVK_W;
 		for ( int i = 0; i < 3; i++ )
 		{
 			float ku = u[ i ] * ca + f[ i ] * sa, kb = -f[ i ] * ca + u[ i ] * sa;
@@ -3909,8 +3947,22 @@ static void RcVrPlaceObject( void )
 			s_rgKeysPose[ i ][ 2 ] = kb;
 			s_rgKeysPose[ i ][ 3 ] = s_rgObjectPose[ i ][ 3 ] - u[ i ] * ( h * 0.5f + 0.015f ) - f[ i ] * 0.03f - ku * kh * 0.5f;
 		}
-		if ( s_Object.bKeys )
+		if ( s_Object.iKeys )
 			RcVrKeys_Open();
+	}
+
+	// B648: the padlock stands on its buttons, looking at the eyes: the place of its dials
+	if ( s_Object.kind == RCVP_PADLOCK )
+	{
+		const float l = sqrtf( 1 + 0.25f * 0.25f ), pf[ 3 ] = { d[ 0 ] / flat / l, -0.25f / l, d[ 2 ] / flat / l };
+		const float pu[ 3 ] = { r[ 1 ] * pf[ 2 ] - r[ 2 ] * pf[ 1 ], r[ 2 ] * pf[ 0 ] - r[ 0 ] * pf[ 2 ], r[ 0 ] * pf[ 1 ] - r[ 1 ] * pf[ 0 ] };
+		for ( int i = 0; i < 3; i++ )
+		{
+			s_rgKeysPose[ i ][ 0 ] = r[ i ];
+			s_rgKeysPose[ i ][ 1 ] = pu[ i ];
+			s_rgKeysPose[ i ][ 2 ] = -pf[ i ];
+			s_rgKeysPose[ i ][ 3 ] = s_rgObjectPose[ i ][ 3 ] + u[ i ] * ( h * 0.5f + 0.01f ) + pu[ i ] * ( RCVK_PAD_BOTTOM - RCVK_PAD_DIALS ) * RCVK_PAD_UNIT;
+		}
 	}
 }
 
@@ -3926,7 +3978,9 @@ static void RcVrObject( bool bWorld )
 		s_Object.kind = RCVP_NONE;
 		return;
 	}
-	if ( RcVrPanel_Find( s_Object ) == RCVP_NONE )
+	if ( RcVrPanel_Find( s_Object ) == RCVP_PADLOCK && !s_bOwnView )
+		s_Object.kind = RCVP_NONE;						// a server that shows its camera's view
+	if ( s_Object.kind == RCVP_NONE )
 		s_iObjectWas = RCVP_NONE;
 	else if ( s_Object.kind != s_iObjectWas || !s_bScreenPlaced )
 	{
@@ -3953,7 +4007,7 @@ static void RcVrFingertips( int w, int h )
 	static float s_rgflAt[ 2 ][ 2 ];				// and where
 	static int s_iLast;								// the hand that pressed last
 	const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
-	const float ph = RcVrObjectHeight(), kh = RCVK_WIDE * RCVK_H / RCVK_W;
+	const float ph = RcVrObjectHeight(), kw = s_Object.keysW, kh = s_Object.keysH;
 	int near_ = -1, nearOn = 0;
 	float best = 0.09f, nu = 0, nv = 0;
 	for ( int i = 0; i < 2; i++ )
@@ -3973,20 +4027,20 @@ static void RcVrFingertips( int w, int h )
 		for ( int k = 0; k < 3; k++ )
 			t[ k ] = hmd.m[ k ][ 3 ] + t[ k ] / rc_vr_scale->value;
 		// (the panel closed under the finger: nothing is pressed any more)
-		if ( ( s_rgiIn[ i ] == 0 && !s_bFingerDown ) || ( s_rgiIn[ i ] == 1 && !s_Object.bKeys ) )
+		if ( ( s_rgiIn[ i ] == 0 && !s_bFingerDown ) || ( s_rgiIn[ i ] == 1 && !s_Object.iKeys ) )
 			s_rgiIn[ i ] = -1;
-		bool bLow = false;							// under the panel, over the keyboard
-		for ( int on = 0; on < ( s_Object.bKeys ? 2 : 1 ); on++ )
+		bool bAway = false;							// off the panel, on the keyboard's side
+		for ( int on = 0; on < ( s_Object.iKeys ? 2 : 1 ); on++ )
 		{
 			if ( on )
-				RcVrOnPanel( s_rgKeysPose, RCVK_WIDE, kh, t, u, v, z );
+				RcVrOnPanel( s_rgKeysPose, kw, kh, t, u, v, z );
 			else
 				RcVrOnPanel( s_rgObjectPose, s_Object.width, ph, t, u, v, z );
 			if ( !on )
-				bLow = v < 0;
-			if ( !on || bLow )
+				bAway = s_Object.iKeys == RCVK_DIALS ? v > 1 : v < 0;
+			if ( !on || bAway )
 			{
-				s_rgTipAt[ i ][ 0 ] = u * ( on ? RCVK_WIDE : s_Object.width );
+				s_rgTipAt[ i ][ 0 ] = u * ( on ? kw : s_Object.width );
 				s_rgTipAt[ i ][ 1 ] = v * ( on ? kh : ph );
 				s_rgTipAt[ i ][ 2 ] = z;
 			}
@@ -4013,7 +4067,7 @@ static void RcVrFingertips( int w, int h )
 					s_bFingerDown = true;
 				else
 				{
-					s_iKey = RcVrKeys_At( u, v, s_rgKeyAt );
+					s_iKey = RcVrKeys_At( s_Object.iKeys, u, v, s_rgKeyAt );
 					RcVrKeys_Press( s_iKey );
 					if ( rc_vr_debug->value )
 						gEngfuncs.Con_Printf( "ReCoF VR: hand %d, key %d at %.3f %.3f\n", i, s_iKey, u, v );
@@ -4043,13 +4097,15 @@ static void RcVrFingertips( int w, int h )
 		nv = s_rgflAt[ press ][ 1 ];
 	}
 	if ( nearOn )
-		s_iKey = RcVrKeys_At( nu, nv, s_rgKeyAt );
+		s_iKey = RcVrKeys_At( s_Object.iKeys, nu, nv, s_rgKeyAt );
 	else
 		RcVrObjectPointer( nu, nv, w, h );
 }
 
 static void RcVrDrawObject( int e )
 {
+	if ( s_Object.kind == RCVP_PADLOCK && s_PadEnt.model && s_PadEnt.curstate.body )
+		return;											// B648: it is open, and the level fades out
 	// the eye's depth, as the engine drew it (its near plane is the wrapper's 2 units), hides what a hand is before
 	const float n = 2 / rc_vr_scale->value, f = 8192 / rc_vr_scale->value;
 	gl.glMatrixMode( GL_PROJECTION );
@@ -4063,10 +4119,10 @@ static void RcVrDrawObject( int e )
 	const float w = (float)s_iScreenW, h = (float)s_iScreenH;
 	RcVrDrawScreen( s_rgObjectPose, s_Object.width, RcVrObjectHeight(), s_Object.iOpaque, s_Object.x / w, 1 - ( s_Object.y + s_Object.h ) / h,
 		( s_Object.x + s_Object.w ) / w, 1 - s_Object.y / h );
-	if ( s_Object.bKeys )
+	if ( s_Object.iKeys )
 	{
-		const float kh = RCVK_WIDE * RCVK_H / RCVK_W;
-		if ( !s_texKeys )
+		const float kw = s_Object.keysW, kh = s_Object.keysH;
+		if ( s_Object.iKeys == RCVK_KEYBOARD && !s_texKeys )
 		{
 			unsigned char *bits = new unsigned char[ RCVK_W * RCVK_H * 4 ];
 			memset( bits, 128, RCVK_W * RCVK_H * 4 );
@@ -4081,10 +4137,12 @@ static void RcVrDrawObject( int e )
 			gl.glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, RCVK_W, RCVK_H, 0, 0x80E1 /* GL_BGRA */, GL_UNSIGNED_BYTE, bits );
 			delete[] bits;
 		}
-		RcVrDrawScreen( s_rgKeysPose, RCVK_WIDE, kh, 1, 0, 0, 1, 1, s_texKeys );
+		if ( s_Object.iKeys == RCVK_KEYBOARD )
+			RcVrDrawScreen( s_rgKeysPose, kw, kh, 1, 0, 0, 1, 1, s_texKeys );
 		if ( s_iKey >= 0 )
 		{
 			// the key under the finger or the laser, seen through the hand that is over it
+			gl.glDisable( GL_TEXTURE_2D );
 			gl.glDisable( GL_DEPTH_TEST );
 			const bool bLit = gEngfuncs.GetClientTime() < s_flKeyLit;
 			gl.glEnable( GL_BLEND );
@@ -4093,7 +4151,7 @@ static void RcVrDrawObject( int e )
 			gl.glBegin( GL_QUADS );
 			for ( int k = 0; k < 4; k++ )
 			{
-				float x = ( s_rgKeyAt[ k == 1 || k == 2 ? 2 : 0 ] - 0.5f ) * RCVK_WIDE, y = ( s_rgKeyAt[ k >= 2 ? 3 : 1 ] - 0.5f ) * kh, p[ 3 ];
+				float x = ( s_rgKeyAt[ k == 1 || k == 2 ? 2 : 0 ] - 0.5f ) * kw, y = ( s_rgKeyAt[ k >= 2 ? 3 : 1 ] - 0.5f ) * kh, p[ 3 ];
 				for ( int i = 0; i < 3; i++ )
 					p[ i ] = s_rgKeysPose[ i ][ 3 ] + s_rgKeysPose[ i ][ 0 ] * x + s_rgKeysPose[ i ][ 1 ] * y + s_rgKeysPose[ i ][ 2 ] * 0.0005f;
 				gl.glVertex3f( p[ 0 ], p[ 1 ], p[ 2 ] );
@@ -4354,10 +4412,10 @@ static void __stdcall RcVrSwap( HDC hDC )
 				s_bPointerOnScreen = true;
 			else if ( ( s_bPointerOnScreen = RcVrPointer( s_rgObjectPose, s_Object.width, RcVrObjectHeight() ) ) )
 				RcVrObjectPointer( s_flPointerU, s_flPointerV, w, h );
-			else if ( s_Object.bKeys && ( s_bPointerOnScreen = RcVrPointer( s_rgKeysPose, RCVK_WIDE, RCVK_WIDE * RCVK_H / RCVK_W ) ) )
+			else if ( s_Object.iKeys && ( s_bPointerOnScreen = RcVrPointer( s_rgKeysPose, s_Object.keysW, s_Object.keysH ) ) )
 			{
 				// the laser on a key: the window's mouse stays where it was
-				s_iKey = RcVrKeys_At( s_flPointerU, s_flPointerV, s_rgKeyAt );
+				s_iKey = RcVrKeys_At( s_Object.iKeys, s_flPointerU, s_flPointerV, s_rgKeyAt );
 				s_flPointerU = u;
 				s_flPointerV = v;
 			}

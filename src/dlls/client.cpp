@@ -3263,6 +3263,7 @@ int AddToFullPack( struct entity_state_s *state, int e, edict_t *ent, edict_t *h
 	// ReCoF (B431): in story co-op the other players are always sent: a teammate's voice plays where his entity is
 	// (hw.dll rc_coop.c, B394) and stayed at the map's origin, silent, while he was outside the listener's PVS
 	if ( ent != host && ent->v.renderfx != 70 && ent->v.renderfx != 137 && ent->v.renderfx != 85 && // buz: always send 3d skybox ents
+		!( ent->v.euser2 == host && FClassnameIs( &ent->v, "item_padlock" ) ) &&	// ReCoF VR (B648): held before the player
 		!( player && RcCoop_Story() ) )
 	{
 		if ( !ENGINE_CHECK_VISIBILITY( (const struct edict_s *)ent, pSet ) )
