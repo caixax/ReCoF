@@ -318,7 +318,7 @@ static char			s_szRcRmlVrDo[24];	// a button's action, run by RcRml_Frame, out o
 static Rml::DataModelHandle	s_RcRmlVrModel;
 
 static const char *s_pszRcRmlVrCvars[] = { "snapturn", "turnspeed", "vignette", "movehand", "roomscale", "physcrouch", "twohand", "holsters",
-	"swing", "handshots", "mainhand", "holdgrip", "aimpitch", "hand_fwd", "hand_up", "handscale", "lefthand", "hud_dist", "hud_width", "menu_dist", "menu_width", "mirror",
+	"swing", "handshots", "mainhand", "holdgrip", "reload", "aimpitch", "hand_fwd", "hand_up", "handscale", "lefthand", "hud_dist", "hud_width", "menu_dist", "menu_width", "mirror",
 	"renderscale", "msaa" };
 
 static void RcRml_VrSet( const Rml::String &name, float value )

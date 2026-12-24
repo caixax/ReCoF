@@ -1384,6 +1384,8 @@ void LinkUserMessages( void )
 	gmsgRcAchieve = REG_USER_MSG( "RcAchieve", -1 );	// ReCoF (B563): achievements (rc_achieve.cpp)
 	extern int gmsgRcPage;
 	gmsgRcPage = REG_USER_MSG( "RcPage", -1 );	// ReCoF (B606): the scripts' pages (rc_script_api.cpp)
+	extern int gmsgRcVrMag;
+	gmsgRcVrMag = REG_USER_MSG( "RcVrMag", 3 );	// ReCoF VR (B640): reloading by hand (rc_vrweapon.cpp)
 	extern int gmsgRcStatW, gmsgRcStatL, gmsgRcStatN;	// ReCoF (B624): the scoreboard's statistics (rc_runstat.cpp)
 	gmsgRcStatW = REG_USER_MSG( "RcStatW", 5 );
 	gmsgRcStatL = REG_USER_MSG( "RcStatL", -1 );
@@ -9365,6 +9367,9 @@ void CBasePlayer::ItemPostFrame()
 
 	if ( m_pActiveItem && !m_pActiveItem->m_pPlayer )
 		m_pActiveItem->m_pPlayer = this;
+
+	extern void RcVrMagFrame( CBasePlayer *pPlayer );	// ReCoF VR (B640), rc_vrweapon.cpp
+	RcVrMagFrame( this );
 
 	if ( m_pActiveItem->m_pPlayer )
 		m_pActiveItem->ItemPostFrame( );

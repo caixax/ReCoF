@@ -35,6 +35,35 @@ bool	RcVrHands_ByHandle( int h );
 // the barrel over the grip: how far to the left and up of the hand it is, in units; palm as below
 bool	RcVrHands_Muzzle( int h, float palm, float &left, float &up );
 
+// B640: a gun whose magazine is loaded by hand; NULL for every other weapon and for models of someone's own whose
+// bones have other names. Its measures are in centimetres from the grip, forward, left and up
+struct RcVrMagGun_t
+{
+	const char	*name, *mag, *mag2, *slide;	// in the model's file name; its bones (and theirs)
+	int			id;							// the weapon's
+	int			clip;
+	float		travel;						// how far the slide or the charging handle comes back
+	bool		bLocks;						// its slide stays back when it is empty, by the animation
+	const char	*out, *in, *back, *forward;	// sounds, in weapons/
+	const char	*floor;						// the magazine on the floor, in models/ammo/
+	float		hold[ 3 ];					// where a hand holds the magazine, as it sits in the gun
+	float		magLo[ 3 ], magHi[ 3 ], slideLo[ 3 ], slideHi[ 3 ];
+};
+const RcVrMagGun_t	*RcVrHands_MagGun( int h );
+
+enum
+{
+	RCVM_IN,		// in the gun, or drop centimetres out of it
+	RCVM_GONE,
+	RCVM_HAND,		// in the other hand
+};
+// how the gun in hand h is drawn: its magazine, and its slide pull centimetres back
+void	RcVrHands_Mag( int h, int iWhere, float drop, float pull );
+// a place in the game as the gun has it: centimetres from the grip, forward, left and up
+void	RcVrHands_InGun( int h, const RcVrHandPose_t &pose, float palm, const float *point, float *cm );
+// the same the other way round
+void	RcVrHands_FromGun( int h, const RcVrHandPose_t &pose, float palm, const float *cm, float *point );
+
 // a model's bones (already set up, in the game) moved into the hand; palm: a palm's length in units (wrist to
 // knuckles), which sizes everything; scale: what the bones were scaled by, for the lighting
 bool	RcVrHands_ItemBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, float palm, float &scale );

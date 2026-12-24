@@ -37,6 +37,8 @@
 #include "rc_vr.h"
 #include "rc_vrhands.h"
 #include "ammo.h"
+#include "r_efx.h"
+#include "parsemsg.h"
 
 #include <windows.h>
 #include <math.h>
@@ -218,6 +220,12 @@ static bool			s_rgbGripped[ 2 ];					// B639, rc_vr_holdgrip: the hand's grip ho
 static float		s_rgflGripTime[ 2 ];				// seconds the grip has been down
 static float		s_flNextHeld;						// seconds the next weapon's button has been down
 static float		s_rgThrow[ 2 ][ 3 ];				// the hand's fastest movement of the last tenth of a second, game units a second
+static bool			s_bPassNear;						// the free hand's grip was closed at the weapon's (RcVrPassWeapon)
+// B640: reloading by hand. What hl.dll says of the gun in the hand (rc_vrweapon.cpp), and what the free hand does with it
+static int			s_iMagGun, s_iMag, s_iMagReserve;	// its id; 0 the magazine is in, 1 out, 2 in and the slide to be drawn; rounds
+static int			s_iMagHand;							// a magazine in the free hand: 1 the gun's own, 2 a new one
+static bool			s_bMagGrab, s_bMagFront, s_bMagAway, s_bSlideGrab, s_bSlideBack;
+static float		s_rgGrabAt[ 3 ], s_flMagDrop, s_flPull;
 static bool			s_rgbGripTaken[ 2 ];				// this press of the grip took something: it is no button until it is let go
 static float		s_flMotion;							// 0 to 1: how much the stick moves or turns the player (vignette)
 static bool			s_bTwoHand;
@@ -294,7 +302,7 @@ static float		s_flBothGrips;
 
 static cvar_t *rc_vr_scale, *rc_vr_snapturn, *rc_vr_turnspeed, *rc_vr_aimpitch, *rc_vr_hand_fwd, *rc_vr_hand_right,
 	*rc_vr_hand_up, *rc_vr_hidearms, *rc_vr_hud_dist, *rc_vr_hud_width, *rc_vr_menu_dist, *rc_vr_menu_width,
-	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_holdgrip, *rc_vr_debug;
+	*rc_vr_movehand, *rc_vr_lean, *rc_vr_renderscale, *rc_vr_mirror, *rc_vr_lefthand, *rc_vr_swing, *rc_vr_holsters, *rc_vr_hip_drop, *rc_vr_physcrouch, *rc_vr_twohand, *rc_vr_msaa, *rc_vr_vignette, *rc_vr_handshots, *rc_vr_handscale, *rc_vr_roomscale, *rc_vr_mainhand, *rc_vr_holdgrip, *rc_vr_reload, *rc_vr_debug;
 
 extern int g_DrawHeadShied;						// view.cpp
 extern vec3_t v_origin, v_angles;				// view.cpp
@@ -445,6 +453,15 @@ static void RcVrInfo_f( void )
 
 static void __stdcall RcVrSwap( HDC hDC );
 
+static int RcVrMagMsg( const char *pszName, int iSize, void *pbuf )
+{
+	BEGIN_READ( pbuf, iSize );
+	s_iMagGun = READ_BYTE();
+	s_iMag = READ_BYTE();
+	s_iMagReserve = READ_BYTE();
+	return 1;
+}
+
 bool RcVR_Init( void )
 {
 	if ( !gEngfuncs.CheckParm( (char *)"-vr", NULL ) && !gEngfuncs.CheckParm( (char *)"-openvr", NULL ) )
@@ -479,6 +496,8 @@ bool RcVR_Init( void )
 	rc_vr_roomscale		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_roomscale", "1", FCVAR_ARCHIVE );
 	rc_vr_mainhand		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_mainhand", "1", FCVAR_ARCHIVE );
 	rc_vr_holdgrip		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_holdgrip", "0", FCVAR_ARCHIVE );
+	rc_vr_reload		= gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_reload", "1", FCVAR_ARCHIVE );
+	gEngfuncs.pfnHookUserMsg( (char *)"RcVrMag", RcVrMagMsg );
 	gEngfuncs.pfnRegisterVariable( (char *)"rc_vr_menu", "1", FCVAR_ARCHIVE );	// B633: rc_vrmenu.cpp
 	for ( int c = 0; c < RCVC_COUNT; c++ )
 	{
@@ -967,7 +986,8 @@ static void RcVrUpdateBody( const float *gameEye, float yaw, bool bOwnView )
 	RcVrHand_t &L = s_rgHand[ !s_iGun ], &R = s_rgHand[ s_iGun ];
 	bool bGrip = ( L.state.ulButtonPressed & vr::ButtonMaskFromId( vr::k_EButton_Grip ) ) != 0;
 	s_bTwoHand = false;
-	if ( bOwnView && rc_vr_twohand->value && L.valid && R.valid && bGrip && !RcVrHands_Holds( !s_iGun ) )
+	if ( bOwnView && rc_vr_twohand->value && L.valid && R.valid && bGrip && !RcVrHands_Holds( !s_iGun ) &&
+		!s_iMagHand && !s_bSlideGrab && !( s_bMagGrab && s_bMagFront ) )
 	{
 		const bool bHandle = RcVrHands_ByHandle( s_iGun );
 		float a = bHandle ? RcVrHandleAngle() * RCVR_PI / 180 : 0, ca = cosf( a ), sa = sinf( a );
@@ -2118,7 +2138,6 @@ static void RcVrChangeHands( void )
 // both hands.) With something in each hand the first press is enough
 static void RcVrPassWeapon( void )
 {
-	static bool s_bNear;
 	static int s_iMain = -1;
 	if ( s_iMain != RcVrMainHand() )
 		s_iGun = s_iMain = RcVrMainHand();
@@ -2129,28 +2148,286 @@ static void RcVrPassWeapon( void )
 	bool bGrip = RcVrPressed( O, vr::k_EButton_Grip );
 	if ( !G.valid || !O.valid || !bGrip || !RcVrHands_Holds( s_iGun ) || !s_bOwnView )
 	{
-		s_bNear = false;
+		s_bPassNear = false;
 		return;
 	}
 	float d[ 3 ] = { O.tpos[ 0 ] - G.tpos[ 0 ], O.tpos[ 1 ] - G.tpos[ 1 ], O.tpos[ 2 ] - G.tpos[ 2 ] };
 	float len = sqrtf( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] );
 	if ( !RcVrWasPressed( O, vr::k_EButton_Grip ) )
 	{
-		s_bNear = len < 0.16f;
-		if ( s_bNear )
+		s_bPassNear = len < 0.16f;
+		if ( s_bPassNear )
 			s_rgbGripTaken[ !s_iGun ] = true;
 	}
 	if ( s_bTwoHand )
 	{
 		s_rgbGripTaken[ !s_iGun ] = true;
-		s_bNear = s_bNear && len < 0.24f;		// out along the barrel: a hold with both hands, however it turns after
+		s_bPassNear = s_bPassNear && len < 0.24f;		// out along the barrel: a hold with both hands, however it turns after
 	}
-	if ( RcVrHands_Holds( !s_iGun ) ? s_bNear : ( s_bNear && len > 0.24f && !s_bTwoHand ) ||
+	if ( RcVrHands_Holds( !s_iGun ) ? s_bPassNear : ( s_bPassNear && len > 0.24f && !s_bTwoHand ) ||
 		( s_bTwoHand && RcVrPressed( G, vr::k_EButton_Grip ) && !RcVrWasPressed( G, vr::k_EButton_Grip ) ) )
 	{
-		s_bNear = false;
+		s_bPassNear = false;
 		RcVrChangeHands();
 	}
+}
+
+// ------------------------------------------------------------------------------------------------------------
+// B640: reloading by hand
+
+// the gun that is loaded by hand now, NULL when the reload button does it
+static const RcVrMagGun_t *RcVrMagMode( void )
+{
+	const RcVrMagGun_t *g = rc_vr_reload->value && s_bOwnView ? RcVrHands_MagGun( s_iGun ) : NULL;
+	return g && g->id == s_iMagGun && !RcVrHands_Holds( !s_iGun ) ? g : NULL;
+}
+
+static void RcVrGunPose( RcVrHandPose_t &pose )
+{
+	const RcVrHand_t &G = s_rgHand[ s_iGun ];
+	memset( &pose, 0, sizeof( pose ) );
+	pose.valid = G.valid;
+	memcpy( pose.pos, G.pos, sizeof( pose.pos ) );
+	memcpy( pose.fwd, G.fwd, sizeof( pose.fwd ) );
+	memcpy( pose.right, G.right, sizeof( pose.right ) );
+	memcpy( pose.up, G.up, sizeof( pose.up ) );
+}
+
+static void RcVrMagDo( const char *psz )
+{
+	char sz[ 48 ];
+	_snprintf( sz, sizeof( sz ), "rc_vr_weapon mag %s\n", psz );
+	sz[ sizeof( sz ) - 1 ] = 0;
+	gEngfuncs.pfnServerCmd( sz );
+}
+
+static void RcVrGunSound( const char *psz )
+{
+	if ( !psz[ 0 ] )
+		return;
+	char sz[ 64 ];
+	_snprintf( sz, sizeof( sz ), "weapons/%s.wav", psz );
+	sz[ sizeof( sz ) - 1 ] = 0;
+	gEngfuncs.pfnPlaySoundByNameAtLocation( sz, 1.0, s_rgHand[ s_iGun ].pos );
+}
+
+// a magazine falls: only a piece of scenery, twenty seconds long
+static void RcVrFloorMag( const RcVrMagGun_t &g, const float *pos, const float *vel )
+{
+	char sz[ 64 ];
+	_snprintf( sz, sizeof( sz ), "models/ammo/%s.mdl", g.floor );
+	sz[ sizeof( sz ) - 1 ] = 0;
+	struct model_s *mod = IEngineStudio.Mod_ForName( sz, 0 );
+	float at[ 3 ] = { pos[ 0 ], pos[ 1 ], pos[ 2 ] };
+	TEMPENTITY *t = mod ? gEngfuncs.pEfxAPI->CL_TempEntAlloc( at, mod ) : NULL;
+	if ( !t )
+		return;
+	t->flags = FTENT_COLLIDEWORLD | FTENT_GRAVITY | FTENT_FADEOUT;
+	t->die = gEngfuncs.GetClientTime() + 20;
+	t->fadeSpeed = 0.5f;
+	t->bounceFactor = 0.4f;
+	t->entity.angles[ 0 ] = t->entity.angles[ 2 ] = 0;
+	t->entity.angles[ 1 ] = s_flTurnYaw + gEngfuncs.pfnRandomFloat( -60, 60 );
+	for ( int i = 0; i < 3; i++ )
+		t->entity.baseline.origin[ i ] = vel[ i ];
+}
+
+static void RcVrRack( const RcVrMagGun_t &g )
+{
+	RcVrMagDo( "rack" );
+	RcVrGunSound( g.forward );
+	RcVrBuzz( 0, 2500 );
+	RcVrBuzz( 1, 2500 );
+	s_iMag = 0;
+}
+
+// the reload button with a gun that is loaded by hand: the magazine falls out, or the slide goes home
+static void RcVrMagButton( const RcVrMagGun_t &g )
+{
+	int clip = gHUD.m_Ammo.m_pWeapon ? gHUD.m_Ammo.m_pWeapon->iClip : 0;
+	if ( s_iMag == 2 )
+		RcVrRack( g );
+	else if ( !s_iMag && clip < g.clip )
+	{
+		RcVrMagDo( "out" );
+		RcVrMagDo( "lost" );
+		RcVrGunSound( g.out );
+		RcVrBuzz( s_iGun, 2000 );
+		s_iMag = 1;
+		RcVrHandPose_t pose;
+		RcVrGunPose( pose );
+		float at[ 3 ] = { g.hold[ 0 ], g.hold[ 1 ], g.magLo[ 2 ] }, pos[ 3 ];
+		RcVrHands_FromGun( s_iGun, pose, RcVrPalm(), at, pos );
+		RcVrFloorMag( g, pos, s_rgThrow[ s_iGun ] );
+	}
+}
+
+// behind a hand's own shoulder, where the backpack is
+static bool RcVrAtBackpack( int h )
+{
+	const RcVrHand_t &H = s_rgHand[ h ];
+	if ( !H.valid || !RcVrHmdValid() )
+		return false;
+	const vr::HmdMatrix34_t &m = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	float f[ 2 ] = { -m.m[ 0 ][ 2 ], -m.m[ 2 ][ 2 ] };
+	float len = sqrtf( f[ 0 ] * f[ 0 ] + f[ 1 ] * f[ 1 ] );
+	if ( len < 0.01f )
+		return false;
+	float dx = H.tpos[ 0 ] - m.m[ 0 ][ 3 ], dz = H.tpos[ 2 ] - m.m[ 2 ][ 3 ];
+	float fwd = ( dx * f[ 0 ] + dz * f[ 1 ] ) / len, right = ( -dx * f[ 1 ] + dz * f[ 0 ] ) / len;
+	float x = right - ( h ? 0.17f : -0.17f ), y = H.tpos[ 1 ] - m.m[ 1 ][ 3 ] + 0.12f, z = fwd + 0.15f;
+	return x * x + y * y + z * z < 0.24f * 0.24f;
+}
+
+// how far a place in the gun is from its magazine's: half as strict downwards, as two controllers cannot be nearer
+static float RcVrMagDistance( const RcVrMagGun_t &g, const float *at )
+{
+	float d[ 3 ] = { at[ 0 ] - g.hold[ 0 ], at[ 1 ] - g.hold[ 1 ], at[ 2 ] - g.hold[ 2 ] };
+	if ( d[ 2 ] < 0 )
+		d[ 2 ] *= 0.5f;
+	return sqrtf( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] );
+}
+
+static float RcVrBoxDistance( const float *lo, const float *hi, const float *at )
+{
+	float sum = 0;
+	for ( int i = 0; i < 3; i++ )
+	{
+		float d = at[ i ] < lo[ i ] ? lo[ i ] - at[ i ] : at[ i ] > hi[ i ] ? at[ i ] - hi[ i ] : 0;
+		sum += d * d;
+	}
+	return sqrtf( sum );
+}
+
+// the free hand and the gun's magazine and slide, before anything else its grip could mean
+static void RcVrMagazines( float frametime )
+{
+	static bool s_bWasThere;
+	const RcVrMagGun_t *g = RcVrMagMode();
+	const int o = !s_iGun;
+	const RcVrHand_t &O = s_rgHand[ o ];
+	if ( !g || !O.valid || !s_rgHand[ s_iGun ].valid )
+	{
+		s_iMagHand = 0;
+		s_bMagGrab = s_bSlideGrab = s_bWasThere = false;
+		s_flMagDrop = s_flPull = 0;
+		const RcVrMagGun_t *held = RcVrHands_MagGun( s_iGun );
+		if ( held && held->id == s_iMagGun && s_iMag && !rc_vr_reload->value )
+		{
+			RcVrMagDo( "fix" );
+			s_iMag = 0;
+		}
+		RcVrHands_Mag( s_iGun, held && held->id == s_iMagGun && s_iMag == 1 ? RCVM_GONE : RCVM_IN, 0, 0 );
+		return;
+	}
+
+	RcVrHandPose_t pose;
+	RcVrGunPose( pose );
+	float at[ 3 ];
+	RcVrHands_InGun( s_iGun, pose, RcVrPalm(), O.pos, at );
+	const float dist = RcVrMagDistance( *g, at );
+	const bool bGrip = RcVrPressed( O, vr::k_EButton_Grip ), bNew = bGrip && !RcVrWasPressed( O, vr::k_EButton_Grip );
+	const bool bThere = RcVrAtBackpack( o );
+	if ( bThere && !s_bWasThere && s_iMag == 1 && ( s_iMagHand || s_iMagReserve > 0 ) )
+		RcVrBuzz( o, 1000 );
+	s_bWasThere = bThere;
+
+	if ( !bGrip )
+	{
+		if ( s_iMagHand )
+		{
+			if ( s_iMagHand == 1 )
+				RcVrMagDo( bThere ? "back" : "lost" );
+			if ( bThere )
+				RcVrBuzz( o, 2000 );
+			else
+				RcVrFloorMag( *g, O.pos, s_rgThrow[ o ] );
+			s_iMagHand = 0;
+		}
+		if ( s_bSlideGrab && s_iMag == 2 && ( g->bLocks || s_flPull > g->travel * 0.5f ) )
+			RcVrRack( *g );
+		s_bSlideGrab = s_bMagGrab = false;
+		s_flPull = 0;
+	}
+	else if ( bNew && !s_rgbGripTaken[ o ] )
+	{
+		memcpy( s_rgGrabAt, at, sizeof( at ) );
+		if ( s_iMag == 2 && RcVrBoxDistance( g->slideLo, g->slideHi, at ) < 8 )
+		{
+			s_bSlideGrab = s_rgbGripTaken[ o ] = true;
+			s_bSlideBack = false;
+			RcVrBuzz( o, 1000 );
+		}
+		else if ( s_iMag == 1 && bThere && s_iMagReserve > 0 )
+		{
+			s_iMagHand = 2;
+			s_bMagAway = s_rgbGripTaken[ o ] = true;
+			RcVrBuzz( o, 2500 );
+		}
+		else if ( s_iMag != 1 && dist < 8 )
+		{
+			// a pistol's is inside its grip, where a hand that steadies it goes as well: only down takes it out
+			s_bMagGrab = true;
+			s_bMagFront = fabsf( g->hold[ 0 ] ) > 5;
+			if ( s_bMagFront )
+				s_rgbGripTaken[ o ] = true;
+		}
+	}
+
+	if ( s_bMagGrab )
+	{
+		float down = s_rgGrabAt[ 2 ] - at[ 2 ], dx = at[ 0 ] - s_rgGrabAt[ 0 ], dy = at[ 1 ] - s_rgGrabAt[ 1 ];
+		s_flMagDrop = down < 2 ? 0 : down > 6 ? 4 : down - 2;
+		if ( down > 6 && sqrtf( dx * dx + dy * dy ) < down * 1.5f )
+		{
+			RcVrMagDo( "out" );
+			RcVrGunSound( g->out );
+			RcVrBuzz( o, 2500 );
+			RcVrBuzz( s_iGun, 1000 );
+			s_iMag = 1;
+			s_iMagHand = 1;
+			s_rgbGripTaken[ o ] = true;
+			s_bMagGrab = s_bMagAway = s_bPassNear = s_bTwoHand = false;
+		}
+	}
+	else if ( s_flMagDrop > 0 )
+	{
+		s_flMagDrop -= 40 * frametime;
+		if ( s_flMagDrop < 0 )
+			s_flMagDrop = 0;
+	}
+
+	if ( s_iMagHand && s_iMag == 1 )
+	{
+		if ( dist > 7.5f )
+			s_bMagAway = true;	// the one just taken out does not jump back in
+		else if ( dist < 6 && s_bMagAway )
+		{
+			int clip = gHUD.m_Ammo.m_pWeapon ? gHUD.m_Ammo.m_pWeapon->iClip : 0;
+			RcVrMagDo( s_iMagHand == 1 ? "own" : "in" );
+			RcVrGunSound( g->in );
+			RcVrBuzz( 0, 3000 );
+			RcVrBuzz( 1, 3000 );
+			s_iMag = clip > 0 ? 0 : 2;	// hl.dll says it better in a moment
+			s_iMagHand = 0;
+			s_flMagDrop = 5;
+		}
+	}
+
+	float pull = 0;
+	if ( s_bSlideGrab )
+	{
+		s_flPull = s_rgGrabAt[ 0 ] - at[ 0 ];
+		s_flPull = s_flPull < 0 ? 0 : s_flPull > g->travel ? g->travel : s_flPull;
+		if ( !s_bSlideBack && s_flPull > g->travel * 0.8f )
+		{
+			s_bSlideBack = true;
+			RcVrGunSound( g->back );
+			RcVrBuzz( o, 2500 );
+		}
+		pull = g->bLocks ? 0 : s_flPull;	// an empty one is back already
+	}
+	RcVrHands_Mag( s_iGun, s_iMagHand ? RCVM_HAND : s_iMag == 1 ? RCVM_GONE : RCVM_IN, s_flMagDrop, pull );
 }
 
 // B639: what a hand holds leaves it, with the hand's speed (hl.dll rc_vrweapon.cpp)
@@ -2267,7 +2544,7 @@ static void RcVrGripHold( void )
 			continue;
 		s_rgbGripped[ h ] = false;
 		if ( h == s_iGun && !RcVrHands_Holds( !h ) && RcVrPressed( s_rgHand[ !h ], vr::k_EButton_Grip ) &&
-			( s_bTwoHand || s_rgbGripTaken[ !h ] ) )
+			( s_bTwoHand || s_rgbGripTaken[ !h ] ) && !s_iMagHand && !s_bSlideGrab )
 		{
 			RcVrChangeHands();
 			return;
@@ -2376,6 +2653,7 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	// the hands with this frame's buttons first (the two-handed hold decides what the left grip does)
 	if ( s_bOwnView )
 		RcVrUpdateBody( s_rgGameEye, s_flTurnYaw, true );
+	RcVrMagazines( frametime );
 	RcVrPassWeapon();
 	RcVrHand_t &G = s_rgHand[ s_iGun ];
 
@@ -2484,6 +2762,13 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 				rgPress[ act ] = true;
 		}
 		s_rgCtlDown[ c ] = bDown;
+	}
+	if ( const RcVrMagGun_t *gun = RcVrMagMode() )
+	{
+		// B640: the reload button is the magazine's release, and the slide's
+		if ( rgPress[ RCVB_RELOAD ] )
+			RcVrMagButton( *gun );
+		rgHeld[ RCVB_RELOAD ] = false;
 	}
 	// B639: the next weapon's button held 0.3 s (a buzz) and let go drops or throws the weapon; a shorter press is the next
 	// weapon, as it is let go

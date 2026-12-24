@@ -1,6 +1,7 @@
 // ReCoF VR (B639): weapons that leave the hand and come back to it. The VR client (cl_dll rc_vr.cpp) sends
 //   rc_vr_weapon drop <hand> <offset 3> <velocity 3> <forward 3> <up 3>	hand 0: the weapon, 1: the second one of a pair
 //   rc_vr_weapon grab <entity> <offset 3>								a thing on the floor or a table, by hand
+//   rc_vr_weapon mag <out|lost|back|in|own|rack|fix>					B640: the magazine, see RcVrMag
 // offset is the hand's from the eye. What may be dropped is the inventory's own rule (CBasePlayer::InventoryDrop); the
 // weapon is then the game's own dropped weapon, which flies, bounces and settles flat (CBasePlayerItem::RcToss)
 
@@ -351,6 +352,145 @@ static void RcVrGrab( CBasePlayer *pPlayer )
 	}
 }
 
+// ------------------------------------------------------------------------------------------------------------
+// B640: reloading by hand. The client says what the hands did and the rounds are counted here:
+//   out	the magazine leaves the gun. Its rounds go to the reserve, all but the one in the chamber, which can still be fired
+//   lost	that magazine fell on the floor, and its rounds with it, as in the game's own reload
+//   back	it went back into the backpack: they stay in the reserve
+//   in		a new magazine, as full as the reserve can make it;  own: the one that came out
+//   rack	the slide: after an empty chamber the rounds are only then in the gun
+//   fix	the player reloads with the button again: everything where the game has it
+// The reserve always has every round that is not in the gun, so nothing that ends it early (another weapon, a scene, a
+// save, death) loses or makes one
+
+int gmsgRcVrMag;	// player.cpp registers it: the weapon's id, m_iRcMag and the reserve
+
+static float s_rgflVrSeen[ 33 ];	// when the player last sent a gun in his hand
+
+static bool RcHasMagazine( int id )
+{
+	return id == 3 || id == 7 || id == 9 || id == 14 || id == 19 || id == 23 || id == 26 || id == 27;
+}
+
+static void RcMagFix( CBasePlayerWeapon *pWeapon )
+{
+	if ( !pWeapon || !pWeapon->m_iRcMag )
+		return;
+	if ( pWeapon->m_iRcMag == 2 && !pWeapon->m_iClip )
+		pWeapon->m_iClip = pWeapon->m_iRcMagRounds;
+	pWeapon->m_iRcMag = pWeapon->m_iRcMagRounds = 0;
+}
+
+static void RcVrMag( CBasePlayer *pPlayer, const char *psz )
+{
+	CBasePlayerWeapon *pWeapon = (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
+	if ( !pWeapon || !RcHasMagazine( pWeapon->m_iId ) || pWeapon->m_fInReload || pWeapon->m_iPrimaryAmmoType < 0 )
+		return;
+	int &reserve = pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ];
+	int &clip = pWeapon->m_iClip, &mag = pWeapon->m_iRcMag, &rounds = pWeapon->m_iRcMagRounds;
+	const bool bEndless = pWeapon->m_iId == 23;	// the FAMAS never runs out
+
+	if ( !strcmp( psz, "out" ) && mag != 1 )
+	{
+		if ( !mag )
+		{
+			int keep = clip > 0 ? 1 : 0;
+			rounds = clip > 0 ? clip - keep : 0;
+			clip = keep;
+		}
+		mag = 1;
+		if ( !bEndless )
+			reserve += rounds;
+	}
+	else if ( !strcmp( psz, "lost" ) && mag == 1 )
+	{
+		if ( !bEndless )
+			reserve = reserve > rounds ? reserve - rounds : 0;
+		rounds = 0;
+	}
+	else if ( !strcmp( psz, "back" ) && mag == 1 )
+		rounds = 0;
+	else if ( ( !strcmp( psz, "in" ) || !strcmp( psz, "own" ) ) && mag == 1 )
+	{
+		int n = pWeapon->iMaxClip() - clip;
+		if ( psz[ 0 ] == 'o' && n > rounds )
+			n = rounds;
+		if ( !bEndless )
+		{
+			if ( n > reserve )
+				n = reserve;
+			if ( n <= 0 && psz[ 0 ] == 'i' )
+				return;		// there is no other magazine
+			reserve -= n;
+		}
+		if ( clip > 0 )
+		{
+			clip += n;
+			mag = rounds = 0;
+		}
+		else
+		{
+			rounds = n;
+			mag = n > 0 ? 2 : 0;	// its own empty one: as it was
+		}
+	}
+	else if ( !strcmp( psz, "rack" ) && mag == 2 )
+		RcMagFix( pWeapon );
+	else if ( !strcmp( psz, "fix" ) )
+		RcMagFix( pWeapon );
+	else
+		return;
+	pPlayer->TabulateAmmo();
+	pWeapon->m_flTimeWeaponIdle = gpGlobals->time;	// the slide's animation goes with the rounds
+}
+
+// before the active weapon's own frame (CBasePlayer::ItemPostFrame)
+void RcVrMagFrame( CBasePlayer *pPlayer )
+{
+	int i = pPlayer->entindex();
+	CBasePlayerWeapon *pWeapon = (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
+	if ( i < 1 || i > 32 || !pWeapon )
+		return;
+	if ( g_rgbRcVrHand[ i ] || s_rgflVrSeen[ i ] > gpGlobals->time )
+		s_rgflVrSeen[ i ] = gpGlobals->time;
+
+	const bool bDual = FClassnameIs( pWeapon->pev, "weapon_dualweapon" ) != 0;
+	const bool bVr = s_rgflVrSeen[ i ] > 0 && s_rgflVrSeen[ i ] > gpGlobals->time - 60;	// not on a ladder or under water
+	if ( bDual )
+	{
+		RcMagFix( pPlayer->GetPlayerWeapon( pPlayer->m_iDualWeaponLeftID ) );
+		RcMagFix( pPlayer->GetPlayerWeapon( pPlayer->m_iDualWeaponRightID ) );
+		return;
+	}
+	if ( !bVr || !RcHasMagazine( pWeapon->m_iId ) )
+	{
+		RcMagFix( pWeapon );	// a save from the headset played without it
+		return;
+	}
+	if ( pWeapon->m_fInReload && pWeapon->m_iRcMag )
+	{
+		// the game's own reload took over: what waited for the slide goes back first
+		if ( pWeapon->m_iRcMag == 2 && pWeapon->m_iId != 23 )
+			pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ] += pWeapon->m_iRcMagRounds;
+		pWeapon->m_iRcMag = pWeapon->m_iRcMagRounds = 0;
+	}
+
+	static int s_rgSent[ 33 ];
+	static float s_rgflSent[ 33 ];
+	int reserve = pWeapon->m_iPrimaryAmmoType >= 0 ? pPlayer->m_rgAmmo[ pWeapon->m_iPrimaryAmmoType ] : 0;
+	reserve = pWeapon->m_iId == 23 || reserve > 255 ? 255 : reserve < 0 ? 0 : reserve;
+	int now = pWeapon->m_iId | pWeapon->m_iRcMag << 8 | reserve << 16;
+	if ( now == s_rgSent[ i ] && gpGlobals->time < s_rgflSent[ i ] + 1 && gpGlobals->time >= s_rgflSent[ i ] )
+		return;
+	s_rgSent[ i ] = now;
+	s_rgflSent[ i ] = gpGlobals->time;
+	MESSAGE_BEGIN( MSG_ONE, gmsgRcVrMag, NULL, pPlayer->pev );
+		WRITE_BYTE( pWeapon->m_iId );
+		WRITE_BYTE( pWeapon->m_iRcMag );
+		WRITE_BYTE( reserve );
+	MESSAGE_END();
+}
+
 // true when pcmd is the VR client's command (run or refused)
 bool RcVrWeaponCommand( edict_t *pEntity, const char *pcmd )
 {
@@ -367,5 +507,7 @@ bool RcVrWeaponCommand( edict_t *pEntity, const char *pcmd )
 		RcVrDrop( pPlayer );
 	else if ( FStrEq( CMD_ARGV( 1 ), "grab" ) )
 		RcVrGrab( pPlayer );
+	else if ( FStrEq( CMD_ARGV( 1 ), "mag" ) )
+		RcVrMag( pPlayer, CMD_ARGV( 2 ) );
 	return true;
 }

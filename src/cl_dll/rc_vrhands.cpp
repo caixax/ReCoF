@@ -314,7 +314,25 @@ static struct RcVhHeld_t
 	bool		bFingers[ 2 ];
 	float		yaw;				// RCVH_HANG
 	int			iParked;			// a loose part that waits off the screen at rest (a shell, the flare's cap), -1 for none
+	bool		bGun;				// B640: loaded by hand
+	RcVrMagGun_t	gun;
+	byte		part[ MAXSTUDIOBONES ];	// 1 the magazine's bones, 2 the slide's
+	int			iMagWhere;
+	float		drop, pull;
 } s_rgHeld[ 2 ];
+
+// B640: the guns with a magazine. The slides' travel is from the game's own reloads (the M16's handle does not move there)
+static const RcVrMagGun_t s_rgMagGuns[] =
+{
+	{ "/v_glock", "mag", "", "slaidlol", 3, 15, 3.9f, true, "glock/glock_magout", "glock/glock_magin", "glock/glock_rackback", "glock/glock_slide", "clip" },
+	{ "/v_p345", "p_mag", "", "p_slide", 7, 8, 3.7f, true, "p345/p345_magout", "p345/p345_magin", "", "p345/p345_slide", "p345_clip" },
+	{ "/v_vp70", "magazine", "", "slide", 19, 18, 4.0f, false, "vp70/vp70_magout", "vp70/vp70_magin", "", "vp70/vp70_cock", "vp70_clip" },
+	{ "/v_tmp", "mag", "", "charginghandle", 14, 30, 4.7f, false, "tmp/tmp_magout", "tmp/tmp_magin", "tmp/tmp_charger_back", "tmp/tmp_charger_forward", "ammo_tmp" },
+	{ "/v_m16", "houseofbullets", "", "cockpuller", 9, 20, 6.0f, false, "m16/m16_magout", "m16/m16_magin", "m16/m16_cock1", "m16/m16_cock2", "ammo_m16" },
+	{ "/v_famas", "fam_mag", "", "fam_charginghandle", 23, 30, 8.4f, false, "famas/famas_magout", "famas/famas_magin", "", "famas/famas_cock", "ammo_m16" },
+	{ "/v_mp5", "bone_mag", "", "bone_bolt", 27, 30, 5.6f, false, "mp5/mp5_magout", "mp5/mp5_magin", "mp5/mp5_charger_back", "mp5/mp5_charger_forward", "ammo_tmp" },
+	{ "/v_g43", "mag", "rounds", "bolt", 26, 10, 11.8f, true, "g43/g43_magout", "g43/g43_magin", "", "g43/g43_cock", "ammo_g43" },
+};
 
 static bool RcVhIdle( const char *label )
 {
@@ -324,6 +342,70 @@ static bool RcVhIdle( const char *label )
 		n[ i ] = label[ i ] >= 'A' && label[ i ] <= 'Z' ? label[ i ] | 0x20 : label[ i ];
 	n[ i ] = 0;
 	return strstr( n, "idle" ) && !strstr( n, "sprint" ) && !strstr( n, "iron" ) && !strstr( n, "is_idle" ) && !strstr( n, "raise" );
+}
+
+// B640: the magazine's and the slide's bones of a gun and where they are, false when the model has no such bones
+static bool RcVhMagGun( studiohdr_t *hdr, const char *name, RcVhHeld_t &held )
+{
+	int i;
+	for ( i = 0; i < ARRAYSIZE( s_rgMagGuns ) && !strstr( name, s_rgMagGuns[ i ].name ); i++ )
+		;
+	if ( i == ARRAYSIZE( s_rgMagGuns ) )
+		return false;
+	held.gun = s_rgMagGuns[ i ];
+	held.iMagWhere = RCVM_IN;
+	held.drop = held.pull = 0;
+	memset( held.part, 0, sizeof( held.part ) );
+	mstudiobone_t *bones = (mstudiobone_t *)( (byte *)hdr + hdr->boneindex );
+	bool bMag = false, bSlide = false;
+	for ( int b = 0; b < hdr->numbones; b++ )
+	{
+		if ( !_stricmp( bones[ b ].name, held.gun.mag ) || !_stricmp( bones[ b ].name, held.gun.mag2 ) )
+			held.part[ b ] = 1, bMag = true;
+		else if ( !_stricmp( bones[ b ].name, held.gun.slide ) )
+			held.part[ b ] = 2, bSlide = true;
+		else if ( bones[ b ].parent >= 0 )
+			held.part[ b ] = held.part[ bones[ b ].parent ];
+	}
+	if ( !bMag || !bSlide || held.part[ held.iMain ] )
+		return false;
+
+	// their boxes
+	const RcMat_t &f = held.frame[ held.iSrc ];
+	float cm = 9.7f / held.palm[ held.iSrc ];
+	RcVrMagGun_t &g = held.gun;
+	for ( int k = 0; k < 3; k++ )
+	{
+		g.magLo[ k ] = g.slideLo[ k ] = 1e6f;
+		g.magHi[ k ] = g.slideHi[ k ] = -1e6f;
+	}
+	mstudiobodyparts_t *parts = (mstudiobodyparts_t *)( (byte *)hdr + hdr->bodypartindex );
+	for ( int p = 0; p < hdr->numbodyparts; p++ )
+	{
+		mstudiomodel_t *sub = (mstudiomodel_t *)( (byte *)hdr + parts[ p ].modelindex );	// the first of each: the others are lights
+		byte *vb = (byte *)hdr + sub->vertinfoindex;
+		vec3_t *v = (vec3_t *)( (byte *)hdr + sub->vertindex );
+		for ( int n = 0; n < sub->numverts; n++ )
+		{
+			int part = vb[ n ] < hdr->numbones ? held.part[ vb[ n ] ] : 0;
+			if ( !part )
+				continue;
+			float at[ 3 ];
+			RcVhPoint( held.idle.m[ vb[ n ] ], v[ n ], at );
+			for ( int k = 0; k < 3; k++ )
+			{
+				float x = ( at[ k ] - f[ k ][ 3 ] ) * cm, *lo = part == 1 ? g.magLo : g.slideLo, *hi = part == 1 ? g.magHi : g.slideHi;
+				if ( x < lo[ k ] ) lo[ k ] = x;
+				if ( x > hi[ k ] ) hi[ k ] = x;
+			}
+		}
+	}
+	if ( g.magLo[ 0 ] > g.magHi[ 0 ] || g.slideLo[ 0 ] > g.slideHi[ 0 ] )
+		return false;
+	g.hold[ 0 ] = ( g.magLo[ 0 ] + g.magHi[ 0 ] ) / 2;
+	g.hold[ 1 ] = ( g.magLo[ 1 ] + g.magHi[ 1 ] ) / 2;
+	g.hold[ 2 ] = g.magLo[ 2 ] + ( g.magHi[ 2 ] - g.magLo[ 2 ] ) * 0.3f;
+	return true;
 }
 
 void RcVrHands_Held( int h, studiohdr_t *hdr, const char *name, int seq )
@@ -436,6 +518,7 @@ void RcVrHands_Held( int h, studiohdr_t *hdr, const char *name, int seq )
 				held.muzzle[ i ] = p[ i ] / held.palm[ held.iSrc ] * held.flLonger;
 		}
 	}
+	held.bGun = held.iKind == RCVH_BARREL && held.iMain >= 0 && RcVhMagGun( hdr, name, held );
 }
 
 bool RcVrHands_Holds( int h )
@@ -461,6 +544,40 @@ bool RcVrHands_Muzzle( int h, float palm, float &left, float &up )
 	left = s_rgHeld[ h ].muzzle[ 1 ] * palm;
 	up = s_rgHeld[ h ].muzzle[ 2 ] * palm;
 	return true;
+}
+
+const RcVrMagGun_t *RcVrHands_MagGun( int h )
+{
+	return RcVrHands_Holds( h ) && s_rgHeld[ h ].bGun ? &s_rgHeld[ h ].gun : NULL;
+}
+
+void RcVrHands_Mag( int h, int iWhere, float drop, float pull )
+{
+	s_rgHeld[ h ].iMagWhere = iWhere;
+	s_rgHeld[ h ].drop = drop;
+	s_rgHeld[ h ].pull = pull;
+}
+
+void RcVrHands_InGun( int h, const RcVrHandPose_t &pose, float palm, const float *point, float *cm )
+{
+	float k = 9.7f / ( palm * s_rgHeld[ h ].flLonger ), f = 0, r = 0, u = 0;
+	for ( int i = 0; i < 3; i++ )
+	{
+		float d = point[ i ] - pose.pos[ i ];
+		f += d * pose.fwd[ i ];
+		r += d * pose.right[ i ];
+		u += d * pose.up[ i ];
+	}
+	cm[ 0 ] = f * k;
+	cm[ 1 ] = -r * k;
+	cm[ 2 ] = u * k;
+}
+
+void RcVrHands_FromGun( int h, const RcVrHandPose_t &pose, float palm, const float *cm, float *point )
+{
+	float k = palm * s_rgHeld[ h ].flLonger / 9.7f;
+	for ( int i = 0; i < 3; i++ )
+		point[ i ] = pose.pos[ i ] + ( pose.fwd[ i ] * cm[ 0 ] - pose.right[ i ] * cm[ 1 ] + pose.up[ i ] * cm[ 2 ] ) * k;
 }
 
 // the controller's axes as a matrix: forward, left, up
@@ -553,6 +670,36 @@ bool RcVrHands_ItemBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones
 		RcMat_t in;
 		memcpy( in, ( *bones )[ b ], sizeof( in ) );
 		RcVhApply( world, s, in, ( *bones )[ b ], light ? ( *light )[ b ] : NULL );
+		if ( !held.bGun || !held.part[ b ] )
+			continue;
+
+		// B640: the magazine and the slide where the hands have them; at rest in the gun as the model's idle has them
+		if ( held.part[ b ] == 1 )
+		{
+			RcMat_t mag;
+			memcpy( mag, place, sizeof( mag ) );
+			if ( held.iMagWhere == RCVM_HAND && pose[ !h ].valid )
+			{
+				// the way the gun would be in that hand, with the hand where the magazine is held
+				RcMat_t axes;
+				float at[ 3 ], cm = held.palm[ held.iSrc ] / 9.7f;
+				for ( int i = 0; i < 3; i++ )
+					at[ i ] = c[ i ] + held.gun.hold[ i ] * cm;
+				RcVhAxes( pose[ !h ], axes );
+				RcVhPlace( axes, s, at, pose[ !h ].pos, mag );
+			}
+			RcVhApply( mag, s, held.idle.m[ b ], ( *bones )[ b ], light ? ( *light )[ b ] : NULL );
+		}
+		float back = held.part[ b ] == 2 ? -held.pull : 0, down = held.part[ b ] == 1 && held.iMagWhere == RCVM_IN ? -held.drop : 0;
+		for ( int i = 0; i < 3; i++ )
+		{
+			float move = ( rot[ i ][ 0 ] * back + rot[ i ][ 2 ] * down ) * s * held.palm[ held.iSrc ] / 9.7f;
+			( *bones )[ b ][ i ][ 3 ] += move;
+			if ( light )
+				( *light )[ b ][ i ][ 3 ] += move;
+			if ( held.part[ b ] == 1 && held.iMagWhere == RCVM_GONE )
+				( *bones )[ b ][ i ][ 0 ] = ( *bones )[ b ][ i ][ 1 ] = ( *bones )[ b ][ i ][ 2 ] = 0;
+		}
 	}
 
 	// a loose part shows only once the animation brings it to the weapon

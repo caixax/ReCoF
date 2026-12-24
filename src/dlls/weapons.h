@@ -414,6 +414,9 @@ public:
 	void CalculateWeaponAccuracy( void );
 	bool m_bWaitingToReloadIronsights;
 	bool m_bShotLooping;
+	// ReCoF VR (B640): reloading by hand (rc_vrweapon.cpp)
+	int m_iRcMag;		// 0 the magazine is in, 1 it is out, 2 it is in and the slide has to be drawn (m_iClip is 0 until then)
+	int m_iRcMagRounds;	// 1: how many of the reserve were in the one taken out, 2: how many wait for the slide
 	int shoot_loop_sound;
 	int shoot_loop_sound_end;
 

@@ -33,7 +33,7 @@ These are the defaults; the VR menu's Controls page changes what the triggers, t
 | Left trigger | Secondary attack (aim down the sights) | |
 | Right grip | Use; at a holster, take its quick slot; at a weapon in the left hand, hold it too or take it | |
 | Left grip | Dodge; at a holster, take its quick slot; with the left hand in front of the gun, hold it with both hands; at the weapon's grip, take it | |
-| A | Reload; held half a second in a cutscene, skips it | |
+| A | Reload (with a magazine gun: drops the magazine, or lets the slide go); held half a second in a cutscene, skips it | |
 | B | Next quick slot; held 0.3 s and let go, drops or throws the weapon | Back |
 | X | Inventory | Close the inventory (whichever button has it) |
 | Y | The VR menu, the game paused (Y also when no button has the menu) | Back |
@@ -44,6 +44,15 @@ Either hand can have the weapon. To change hands, close the free hand's grip at 
 Dropping and throwing: hold the button of the next quick slot (B) until the controller buzzes, and let it go: the weapon leaves the hand with the hand's speed, bounces and lies flat, as the game's own dropped weapon, with its rounds. What the inventory does not let you drop (the phone, the radio, some places) stays. A weapon thrown far, down a hole or out of the level comes back to where you stood. With Weapons on Hold the grip (`rc_vr_holdgrip 1`), a weapon is held by its hand's closed grip and falls, or flies, when it opens; if the other hand holds it too, it goes to that one.
 
 Picking up: a hand within 20 cm of a weapon, a clip or a key buzzes, and its grip takes it. A weapon goes into that hand, and back into the quick slot it was dropped from if that is still empty.
+
+Reloading by hand, for the guns with a magazine (Glock, P345, VP70, TMP, M16, FAMAS, MP5, G43):
+
+1. Magazine out: A drops it, and its rounds are lost, as in the game's own reload; or close the free hand's grip at the magazine and pull it down, and it stays in that hand. Let go behind the shoulder, it goes back into the backpack with its rounds; anywhere else it falls.
+2. A new one: the free hand behind its own shoulder (a buzz), and its grip.
+3. In: bring it up to the gun; it goes in by itself.
+4. If the gun was empty, the slide or the charging handle: take it with the free hand's grip, pull it back and let go. A does it too.
+
+The round in the chamber stays, so a gun with its magazine out still fires once. The rifle, the revolver, the shotgun, two pistols at once and weapon models with other bones reload with the button. Reload in the settings (`rc_vr_reload 0`) gives the button's reload to all of them.
 
 Holsters: a hand at the right hip, the left hip or over the right shoulder, then its grip, takes quick slot 1, 2 or 3 into that hand; the controller buzzes when the hand comes into one. A quick slot with nothing in it is no holster. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
 
@@ -80,9 +89,10 @@ Holsters: a hand at the right hip, the left hip or over the right shoulder, then
 | `rc_vr_bind_lt`, `_lg`, `_x`, `_y`, `_ls`, `_rt`, `_rg`, `_a`, `_b`, `_rs`, `_ru`, `_rd` | see Controls | What a control does (left trigger, left grip, X, Y, left stick click, right trigger, right grip, A, B, right stick click, right stick up, right stick down): attack, attack2, attack3, use, reload, jump, duck, sprint, dodge, inventory, objectives, toggle, nextslot, slot1, slot2, slot3, flashlight, menu or none |
 | `rc_vr_mainhand` | 1 | The hand that has the weapon at first and points at menus: 1 right, 0 left |
 | `rc_vr_holdgrip` | 0 | 0: a weapon stays in the hand; 1: it is held by the closed grip and falls when that opens |
+| `rc_vr_reload` | 1 | 1: magazine guns are reloaded by hand; 0: with the button |
 | `rc_vr_lefthand` | 1 | Shows the hand without the weapon |
 | `rc_vr_twohand` | 1 | Both hands on the gun with the free hand's grip |
-| `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at (and nothing can be dropped or picked up by hand) |
+| `rc_vr_handshots` | 1 | Shots leave from the gun; 0: from the eye, aimed at the point the gun points at (and nothing can be dropped, picked up or reloaded by hand) |
 | `rc_vr_swing` | 2.2 | Metres a second a swing needs to hit with a melee weapon (0: off) |
 | `rc_vr_holsters`, `rc_vr_hip_drop` | 1, 0.6 | The holsters, and how far under the eyes the hips are, in metres |
 | `rc_vr_physcrouch` | 1 | Crouching for real crouches the player |

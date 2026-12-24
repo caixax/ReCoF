@@ -702,6 +702,8 @@ TYPEDESCRIPTION	CBasePlayerWeapon::m_SaveData[] =
 	DEFINE_FIELD( CBasePlayerWeapon, m_flNextKickReductionTime, FIELD_TIME ),
 	DEFINE_FIELD( CBasePlayerWeapon, m_AccuracyVector, FIELD_VECTOR ),
 	DEFINE_FIELD( CBasePlayerWeapon, m_bWaitingToReloadIronsights, FIELD_BOOLEAN ),
+	DEFINE_FIELD( CBasePlayerWeapon, m_iRcMag, FIELD_INTEGER ),	// ReCoF VR (B640)
+	DEFINE_FIELD( CBasePlayerWeapon, m_iRcMagRounds, FIELD_INTEGER ),
 //	DEFINE_FIELD( CBasePlayerWeapon, m_iClientClip, FIELD_INTEGER )	 , reset to zero on load so hud gets updated correctly
 //  DEFINE_FIELD( CBasePlayerWeapon, m_iClientWeaponState, FIELD_INTEGER ), reset to zero on load so hud gets updated correctly
 };
