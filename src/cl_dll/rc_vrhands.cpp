@@ -536,8 +536,16 @@ static bool RcVhMagGun( studiohdr_t *hdr, const char *name, RcVhHeld_t &held )
 	return true;
 }
 
+static char s_rgszName[ 2 ][ 64 ];
+
+const char *RcVrHands_Name( int h )
+{
+	return s_rgszName[ h ];
+}
+
 void RcVrHands_Held( int h, studiohdr_t *hdr, const char *name, int seq )
 {
+	strncpy( s_rgszName[ h ], hdr && name ? name : "", sizeof( s_rgszName[ h ] ) - 1 );
 	RcVhHeld_t &held = s_rgHeld[ h ];
 	if ( !hdr || !name || hdr->numbones <= 0 || hdr->numbones > MAXSTUDIOBONES )
 	{

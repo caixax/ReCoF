@@ -37,6 +37,7 @@
 #include "rc_vr.h"
 #include "rc_vrhands.h"
 #include "ammo.h"
+#include "ammohistory.h"
 #include "r_efx.h"
 #include "parsemsg.h"
 
@@ -215,6 +216,13 @@ struct RcVrHand_t
 };
 static RcVrHand_t	s_rgHand[ 2 ];						// 0 left, 1 right
 static int			s_iGun = 1;							// B638: the hand that has the weapon; the other one is free or has the second item
+static int			s_iAim = 1;							// B642: the hand that aims: of two weapons, the one whose trigger was pulled last
+static char			s_rgszHad[ 2 ][ 64 ];				// what each hand had, to keep it there
+static int			s_iTake;							// the hand that takes something new, until s_flTake
+static int			s_iNextHand = 1;					// the controller with the next weapon's button: of two weapons it lets go of its own
+static float		s_flTake;
+static bool			s_rgbPairOut[ 2 ];					// the magazine is out of this one of two pistols
+static int			s_rgZone[ 2 ];						// the holster each hand is in, with a weapon in it or not
 static int			s_rgLastZone[ 2 ];					// the holster each hand is in (RcVrHolster)
 static bool			s_rgbGripped[ 2 ];					// B639, rc_vr_holdgrip: the hand's grip holds what it has, and lets it go
 static float		s_rgflGripTime[ 2 ];				// seconds the grip has been down
@@ -449,10 +457,75 @@ static void RcVrRecentre_f( void )
 	s_bRecentre = true;
 }
 
+// B642: a weapon in each hand. The main one is the view model, which is the game's right one and its second attack
+static bool RcVrPair( void )
+{
+	return RcVrHands_Holds( 0 ) && RcVrHands_Holds( 1 );
+}
+
+static int RcVrPairRounds( int h )
+{
+	return h == s_iGun ? gHUD.m_Ammo.m_iDualAmmoRight_guess : gHUD.m_Ammo.m_iDualAmmoLeft_guess;
+}
+
+static int RcVrDropHand( void )
+{
+	return RcVrPair() ? s_iNextHand : s_iGun;
+}
+
+// a weapon stays in the hand it was in when the other hand's comes or goes, and a new one comes into the hand that took it
+static void RcVrKeepHands( const char *main, const char *second )
+{
+	static char s_szMain[ 64 ], s_szSecond[ 64 ];
+	static float s_rgflEmpty[ 2 ];
+	float now = gEngfuncs.GetClientTime();
+	const bool bTake = s_flTake > now && s_flTake < now + 3;
+	if ( strcmp( main, s_szMain ) || strcmp( second, s_szSecond ) )
+	{
+		int rgScore[ 2 ] = { 0, 0 };
+		for ( int g = 0; g < 2; g++ )
+		{
+			const char *rgWhat[ 2 ] = { g ? second : main, g ? main : second };	// with the main one in hand g
+			for ( int h = 0; h < 2; h++ )
+			{
+				if ( !rgWhat[ h ][ 0 ] )
+					continue;
+				if ( !strcmp( rgWhat[ h ], s_rgszHad[ h ] ) )
+					rgScore[ g ] += 2;
+				else if ( bTake && h == s_iTake )
+					rgScore[ g ] += 1;
+			}
+		}
+		if ( rgScore[ !s_iGun ] > rgScore[ s_iGun ] )
+			s_iGun = !s_iGun;
+		strncpy( s_szMain, main, sizeof( s_szMain ) - 1 );
+		strncpy( s_szSecond, second, sizeof( s_szSecond ) - 1 );
+		if ( main[ 0 ] )
+			strcpy( s_rgszHad[ s_iGun ], s_szMain );
+		if ( second[ 0 ] )
+			strcpy( s_rgszHad[ !s_iGun ], s_szSecond );
+	}
+	// between two weapons the hands are empty for a moment
+	for ( int h = 0; h < 2; h++ )
+	{
+		if ( ( h == s_iGun ? main : second )[ 0 ] || now < s_rgflEmpty[ h ] - 3 )
+			s_rgflEmpty[ h ] = now;
+		else if ( now > s_rgflEmpty[ h ] + 1.5f )
+			s_rgszHad[ h ][ 0 ] = 0;
+	}
+}
+
 static void RcVrInfo_f( void )
 {
 	gEngfuncs.Con_Printf( "ReCoF VR: %s, eye %u x %u, turn %.0f, hands %s %s, eyes drawn %d\n", s_bActive ? "on" : "off", s_iEyeW, s_iEyeH,
 		s_flTurnYaw, s_rgHand[ 0 ].valid ? "left" : "-", s_rgHand[ 1 ].valid ? "right" : "-", s_bEyesDrawn ? 1 : 0 );
+	for ( int h = 0; h < 2; h++ )
+		gEngfuncs.Con_Printf( "  %s hand: %s%s%s\n", h ? "right" : "left", RcVrHands_Name( h )[ 0 ] ? RcVrHands_Name( h ) : "empty", h == s_iGun ? ", the main weapon" : "",
+			h == s_iAim ? ", aims" : "" );
+	if ( RcVrPair() )
+		gEngfuncs.Con_Printf( "  rounds: left %d, right %d\n", RcVrPairRounds( 0 ), RcVrPairRounds( 1 ) );
+	else if ( gHUD.m_Ammo.m_pWeapon )
+		gEngfuncs.Con_Printf( "  %s: %d rounds and %d\n", gHUD.m_Ammo.m_pWeapon->szName, gHUD.m_Ammo.m_pWeapon->iClip, gWR.CountAmmo( gHUD.m_Ammo.m_pWeapon->iAmmoType ) );
 }
 
 static void __stdcall RcVrSwap( HDC hDC );
@@ -915,12 +988,12 @@ static float RcVrPalm( void )
 	return 0.097f * rc_vr_scale->value * ( rc_vr_handscale->value > 0.1f ? rc_vr_handscale->value : 1 );
 }
 
-// where the shots leave from: over the weapon's hand, on the barrel's line
+// where the shots leave from: over the hand that aims, on the barrel's line
 static void RcVrGunOrigin( float *o )
 {
-	const RcVrHand_t &G = s_rgHand[ s_iGun ];
+	const RcVrHand_t &G = s_rgHand[ s_iAim ];
 	float left = 0, up = 0;
-	RcVrHands_Muzzle( s_iGun, RcVrPalm(), left, up );
+	RcVrHands_Muzzle( s_iAim, RcVrPalm(), left, up );
 	for ( int i = 0; i < 3; i++ )
 		o[ i ] = G.pos[ i ] - G.right[ i ] * left + G.up[ i ] * up;
 }
@@ -1712,12 +1785,13 @@ void RcVR_CreateEntities( void )
 	const bool bWeapons = bOn && !( gHUD.m_iHideHUDDisplay & HIDEHUD_WEAPONS );
 	cl_entity_t *view = gEngfuncs.GetViewModel();
 	studiohdr_t *hdr = bWeapons && view ? RcVrStudio( view->model ) : NULL;
+	studiohdr_t *hdr2 = bWeapons && g_iHeadShieldType_guess == 3 ? RcVrStudio( g_HeadShieldEnt.model ) : NULL;
+	RcVrKeepHands( hdr ? view->model->name : "", hdr2 ? g_HeadShieldEnt.model->name : "" );
 	RcVrHands_Held( s_iGun, hdr, hdr ? view->model->name : NULL, hdr ? view->curstate.sequence : 0 );
 	const RcVrMagGun_t *gun = hdr ? RcVrMagMode() : NULL;
 	if ( gun && gun->kind == RCVG_CYLINDER )
 		view->curstate.body = gun->clip;	// B641: every round is there, and rc_vrhands.cpp leaves out the ones that are not
-	hdr = bWeapons && g_iHeadShieldType_guess == 3 ? RcVrStudio( g_HeadShieldEnt.model ) : NULL;
-	RcVrHands_Held( !s_iGun, hdr, hdr ? g_HeadShieldEnt.model->name : NULL, hdr ? g_HeadShieldEnt.curstate.sequence : 0 );
+	RcVrHands_Held( !s_iGun, hdr2, hdr2 ? g_HeadShieldEnt.model->name : NULL, hdr2 ? g_HeadShieldEnt.curstate.sequence : 0 );
 	if ( !bOn )
 		return;
 	RcVrFingers();
@@ -2163,6 +2237,13 @@ static int RcVrHolster( const RcVrHand_t &R )
 static void RcVrChangeHands( void )
 {
 	s_iGun = !s_iGun;
+	char sz[ 64 ];
+	strcpy( sz, s_rgszHad[ 0 ] );
+	strcpy( s_rgszHad[ 0 ], s_rgszHad[ 1 ] );
+	strcpy( s_rgszHad[ 1 ], sz );
+	bool bOut = s_rgbPairOut[ 0 ];
+	s_rgbPairOut[ 0 ] = s_rgbPairOut[ 1 ];
+	s_rgbPairOut[ 1 ] = bOut;
 	s_rgbGripTaken[ 0 ] = s_rgbGripTaken[ 1 ] = true;
 	RcVrBuzz( 0, 1500 );
 	RcVrBuzz( 1, 1500 );
@@ -2217,9 +2298,9 @@ static const RcVrMagGun_t *RcVrMagMode( void )
 	return g && g->id == s_iMagGun && !RcVrHands_Holds( !s_iGun ) ? g : NULL;
 }
 
-static void RcVrGunPose( RcVrHandPose_t &pose )
+static void RcVrGunPose( RcVrHandPose_t &pose, int h = s_iGun )
 {
-	const RcVrHand_t &G = s_rgHand[ s_iGun ];
+	const RcVrHand_t &G = s_rgHand[ h ];
 	memset( &pose, 0, sizeof( pose ) );
 	pose.valid = G.valid;
 	memcpy( pose.pos, G.pos, sizeof( pose.pos ) );
@@ -2236,14 +2317,14 @@ static void RcVrMagDo( const char *psz )
 	gEngfuncs.pfnServerCmd( sz );
 }
 
-static void RcVrGunSound( const char *psz )
+static void RcVrGunSound( const char *psz, int h = s_iGun )
 {
 	if ( !psz[ 0 ] )
 		return;
 	char sz[ 64 ];
 	_snprintf( sz, sizeof( sz ), "weapons/%s.wav", psz );
 	sz[ sizeof( sz ) - 1 ] = 0;
-	gEngfuncs.pfnPlaySoundByNameAtLocation( sz, 1.0, s_rgHand[ s_iGun ].pos );
+	gEngfuncs.pfnPlaySoundByNameAtLocation( sz, 1.0, s_rgHand[ h ].pos );
 }
 
 // a magazine or an empty case falls: only a piece of scenery, twenty seconds long
@@ -2282,12 +2363,12 @@ static int RcVrClip( void )
 }
 
 // B641: n empty cases out of a place in the gun, thrown to its right and up, units a second
-static void RcVrCases( const RcVrMagGun_t &g, float f, float l, float u, int n, float right, float up )
+static void RcVrCases( const RcVrMagGun_t &g, float f, float l, float u, int n, float right, float up, int h = s_iGun )
 {
 	RcVrHandPose_t pose;
-	RcVrGunPose( pose );
+	RcVrGunPose( pose, h );
 	float at[ 3 ] = { f, l, u }, pos[ 3 ], vel[ 3 ];
-	RcVrHands_FromGun( s_iGun, pose, RcVrPalm(), at, pos );
+	RcVrHands_FromGun( h, pose, RcVrPalm(), at, pos );
 	for ( ; n > 0; n-- )
 	{
 		for ( int i = 0; i < 3; i++ )
@@ -2335,6 +2416,17 @@ static void RcVrRack( const RcVrMagGun_t &g )
 	s_iMag = 0;
 }
 
+static void RcVrMagFalls( const RcVrMagGun_t &g, int h )
+{
+	RcVrGunSound( g.out, h );
+	RcVrBuzz( h, 2000 );
+	RcVrHandPose_t pose;
+	RcVrGunPose( pose, h );
+	float at[ 3 ] = { g.hold[ 0 ], g.hold[ 1 ], g.magLo[ 2 ] }, pos[ 3 ];
+	RcVrHands_FromGun( h, pose, RcVrPalm(), at, pos );
+	RcVrFloorMag( g, pos, s_rgThrow[ h ] );
+}
+
 // the reload button with a gun that is loaded by hand: the magazine falls out, or the slide goes home
 static void RcVrMagButton( const RcVrMagGun_t &g )
 {
@@ -2367,14 +2459,8 @@ static void RcVrMagButton( const RcVrMagGun_t &g )
 	{
 		RcVrMagDo( "out" );
 		RcVrMagDo( "lost" );
-		RcVrGunSound( g.out );
-		RcVrBuzz( s_iGun, 2000 );
 		s_iMag = 1;
-		RcVrHandPose_t pose;
-		RcVrGunPose( pose );
-		float at[ 3 ] = { g.hold[ 0 ], g.hold[ 1 ], g.magLo[ 2 ] }, pos[ 3 ];
-		RcVrHands_FromGun( s_iGun, pose, RcVrPalm(), at, pos );
-		RcVrFloorMag( g, pos, s_rgThrow[ s_iGun ] );
+		RcVrMagFalls( g, s_iGun );
 	}
 }
 
@@ -2597,6 +2683,77 @@ static void RcVrRounds( const RcVrMagGun_t &g, const float *at, bool bThere, flo
 	RcVrHands_Mag( s_iGun, s_iMagHand ? RCVM_HAND : RCVM_GONE, 0, pull, clip, s_iCases );
 }
 
+// B642: two pistols, or one with a light beside it. There is no free hand: the reload button empties them, and each one
+// is loaded by taking it to a hip or behind its shoulder
+static int RcVrPairReserve( const RcVrMagGun_t &g )
+{
+	WEAPON *w = gWR.GetWeapon( g.id );
+	return w && w->iAmmoType > 0 ? gWR.CountAmmo( w->iAmmoType ) : 0;
+}
+
+static void RcVrPairDo( const char *psz, int h )
+{
+	char sz[ 48 ];
+	_snprintf( sz, sizeof( sz ), "rc_vr_weapon pair %s %d\n", psz, h != s_iGun );
+	sz[ sizeof( sz ) - 1 ] = 0;
+	gEngfuncs.pfnServerCmd( sz );
+}
+
+static bool RcVrPairMode( void )
+{
+	return rc_vr_reload->value && s_bOwnView && RcVrPair() && ( RcVrHands_MagGun( 0 ) || RcVrHands_MagGun( 1 ) );
+}
+
+static void RcVrPairButton( void )
+{
+	for ( int h = 0; h < 2; h++ )
+	{
+		const RcVrMagGun_t *g = RcVrHands_MagGun( h );
+		int rounds = RcVrPairRounds( h );
+		if ( !g || s_rgbPairOut[ h ] || rounds < 0 || rounds >= g->clip || RcVrPairReserve( *g ) <= 0 )
+			continue;
+		s_rgbPairOut[ h ] = true;
+		RcVrPairDo( "out", h );
+		if ( g->kind == RCVG_MAG )
+			RcVrMagFalls( *g, h );
+		else
+		{
+			RcVrCases( *g, 3, 2.6f, 4, g->clip - rounds, 0, -20, h );
+			RcVrGunSound( g->back, h );
+			RcVrBuzz( h, 2000 );
+		}
+	}
+}
+
+static void RcVrPairMags( void )
+{
+	static char s_rgszGun[ 2 ][ 64 ];
+	const bool bPair = RcVrPairMode();
+	for ( int h = 0; h < 2; h++ )
+	{
+		const RcVrMagGun_t *g = bPair ? RcVrHands_MagGun( h ) : NULL;
+		if ( !g || strcmp( s_rgszGun[ h ], RcVrHands_Name( h ) ) )
+			s_rgbPairOut[ h ] = false;
+		strcpy( s_rgszGun[ h ], RcVrHands_Name( h ) );
+		if ( !g )
+			continue;
+		int zone = RcVrHolster( s_rgHand[ h ] ), rounds = RcVrPairRounds( h );
+		if ( s_rgbPairOut[ h ] && ( zone == 1 || zone == 2 || RcVrAtBackpack( h ) ) && RcVrPairReserve( *g ) > 0 )
+		{
+			s_rgbPairOut[ h ] = false;
+			RcVrPairDo( "in", h );
+			RcVrGunSound( g->in, h );
+			if ( rounds <= 0 || g->kind == RCVG_CYLINDER )
+				RcVrGunSound( g->forward, h );
+			RcVrBuzz( h, 3500 );
+		}
+		if ( s_rgbPairOut[ h ] )
+			RcVrHands_Mag( h, RCVM_GONE, 0, g->kind == RCVG_CYLINDER ? g->travel : 0, rounds, rounds );
+		else
+			RcVrHands_Mag( h, g->kind == RCVG_MAG ? RCVM_IN : RCVM_ANIM, 0, 0, rounds, rounds );
+	}
+}
+
 // the free hand and the gun's magazine and slide, before anything else its grip could mean
 static void RcVrMagazines( float frametime )
 {
@@ -2623,6 +2780,8 @@ static void RcVrMagazines( float frametime )
 			s_flNextAsk = now + 0.5f;
 			RcVrMagDo( "hand 0" );
 		}
+		if ( RcVrPairMode() )
+			return;		// B642: they were drawn in RcVrPairMags
 		bool bOut = held && held->id == s_iMagGun && held->kind == RCVG_MAG && s_iMag == 1;
 		RcVrHands_Mag( s_iGun, bOut ? RCVM_GONE : rc_vr_reload->value ? RCVM_IN : RCVM_ANIM, 0, 0, RcVrClip(), RcVrClip() );
 		return;
@@ -2749,6 +2908,15 @@ static void RcVrLetGo( int h )
 	if ( !H.valid || !RcVrHands_Holds( h ) )
 		return;
 	char sz[ 256 ];
+	s_rgszHad[ h ][ 0 ] = 0;
+	if ( s_rgZone[ h ] )
+	{
+		// B642: in a holster it stays there
+		_snprintf( sz, sizeof( sz ), "rc_vr_weapon put %d %d\n", h == s_iGun ? 0 : 1, s_rgZone[ h ] );
+		gEngfuncs.pfnServerCmd( sz );
+		RcVrBuzz( h, 2500 );
+		return;
+	}
 	const float *t = s_rgThrow[ h ];
 	_snprintf( sz, sizeof( sz ), "rc_vr_weapon drop %d %.1f %.1f %.1f %.0f %.0f %.0f %.2f %.2f %.2f %.2f %.2f %.2f\n", h == s_iGun ? 0 : 1,
 		H.pos[ 0 ] - s_rgGameEye[ 0 ], H.pos[ 1 ] - s_rgGameEye[ 1 ], H.pos[ 2 ] - s_rgGameEye[ 2 ], t[ 0 ], t[ 1 ], t[ 2 ],
@@ -2756,8 +2924,6 @@ static void RcVrLetGo( int h )
 	sz[ sizeof( sz ) - 1 ] = 0;
 	gEngfuncs.pfnServerCmd( sz );
 	RcVrBuzz( h, 1000 );
-	if ( h == s_iGun && RcVrHands_Holds( !h ) )
-		s_iGun = !h;	// of a pair, the other one stays where it is
 }
 
 // B639: the things in the world within reach of each hand (20 cm from the model's box): weapons, clips, keys; 0 for none.
@@ -2825,19 +2991,22 @@ static void RcVrGrabItems( void )
 			continue;
 		s_rgbGripTaken[ h ] = true;
 		char sz[ 96 ];
-		_snprintf( sz, sizeof( sz ), "rc_vr_weapon grab %d %.1f %.1f %.1f\n", rgItem[ h ], H.pos[ 0 ] - s_rgGameEye[ 0 ],
-			H.pos[ 1 ] - s_rgGameEye[ 1 ], H.pos[ 2 ] - s_rgGameEye[ 2 ] );
+		_snprintf( sz, sizeof( sz ), "rc_vr_weapon grab %d %.1f %.1f %.1f %d\n", rgItem[ h ], H.pos[ 0 ] - s_rgGameEye[ 0 ],
+			H.pos[ 1 ] - s_rgGameEye[ 1 ], H.pos[ 2 ] - s_rgGameEye[ 2 ], h == s_iGun ? 0 : 1 );
 		sz[ sizeof( sz ) - 1 ] = 0;
 		gEngfuncs.pfnServerCmd( sz );
 		RcVrBuzz( h, 2500 );
 		cl_entity_t *ent = gEngfuncs.GetEntityByIndex( rgItem[ h ] );
 		if ( strstr( ent->model->name, "/w_" ) )
-			s_iGun = h;		// a weapon goes into the hand that took it
+		{
+			s_iTake = h;	// a weapon goes into the hand that took it
+			s_flTake = gEngfuncs.GetClientTime() + 2;
+		}
 	}
 }
 
 // B639, rc_vr_holdgrip: a closed grip holds what the hand has, and opening it lets it fall, or gives it to the other hand
-// if that one has it too. Until its first grip a weapon stays in the hand, and in a holster it is not dropped
+// if that one has it too. Until its first grip a weapon stays in the hand, and in a holster it goes there
 static void RcVrGripHold( void )
 {
 	for ( int h = 0; h < 2; h++ )
@@ -2861,8 +3030,7 @@ static void RcVrGripHold( void )
 			RcVrChangeHands();
 			return;
 		}
-		if ( !s_rgLastZone[ h ] )
-			RcVrLetGo( h );
+		RcVrLetGo( h );
 	}
 }
 
@@ -2965,31 +3133,35 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	// the hands with this frame's buttons first (the two-handed hold decides what the left grip does)
 	if ( s_bOwnView )
 		RcVrUpdateBody( s_rgGameEye, s_flTurnYaw, true );
+	RcVrPairMags();
 	RcVrMagazines( frametime );
 	RcVrPassWeapon();
-	RcVrHand_t &G = s_rgHand[ s_iGun ];
 
 	// melee weapons: a swing of the weapon's hand faster than rc_vr_swing metres a second attacks (the server's trace
 	// goes where the hand points); the trigger still works
-	static float s_flSwingUntil, s_flSwingNext;
+	static float s_rgflSwingUntil[ 2 ], s_rgflSwingNext[ 2 ];
 	float now = gEngfuncs.GetClientTime();
-	bool bSwing = false;
-	if ( rc_vr_swing->value > 0 && G.valid && G.index < vr::k_unMaxTrackedDeviceCount && gHUD.m_Ammo.m_pWeapon )
+	bool rgSwing[ 2 ] = { false, false };
+	for ( int h = 0; h < 2; h++ )
 	{
+		const RcVrHand_t &H = s_rgHand[ h ];
+		const bool bPair = RcVrPair();
+		if ( rc_vr_swing->value <= 0 || !H.valid || H.index >= vr::k_unMaxTrackedDeviceCount || !gHUD.m_Ammo.m_pWeapon || ( h != s_iGun && !bPair ) )
+			continue;
 		static const char *rgMelee[] = { "switchblade", "nightstick", "sledgehammer", "axe", "branch", "pickaxe", "shovel", "hammer", "knife", NULL };
-		const char *pszWeapon = gHUD.m_Ammo.m_pWeapon->szName;
+		const char *pszWeapon = bPair ? RcVrHands_Name( h ) : gHUD.m_Ammo.m_pWeapon->szName;
 		bool bMelee = false;
 		for ( int i = 0; rgMelee[ i ] && !bMelee; i++ )
 			bMelee = strstr( pszWeapon, rgMelee[ i ] ) != NULL;
-		const vr::HmdVector3_t &v = s_rgPoses[ G.index ].vVelocity;
+		const vr::HmdVector3_t &v = s_rgPoses[ H.index ].vVelocity;
 		float speed = sqrtf( v.v[ 0 ] * v.v[ 0 ] + v.v[ 1 ] * v.v[ 1 ] + v.v[ 2 ] * v.v[ 2 ] );
-		if ( bMelee && speed > rc_vr_swing->value && ( now >= s_flSwingNext || now < s_flSwingNext - 5 ) )
+		if ( bMelee && speed > rc_vr_swing->value && ( now >= s_rgflSwingNext[ h ] || now < s_rgflSwingNext[ h ] - 5 ) )
 		{
-			s_flSwingUntil = now + 0.12f;
-			s_flSwingNext = now + 0.45f;
-			s_pSystem->TriggerHapticPulse( G.index, 0, 3000 );
+			s_rgflSwingUntil[ h ] = now + 0.12f;
+			s_rgflSwingNext[ h ] = now + 0.45f;
+			s_pSystem->TriggerHapticPulse( H.index, 0, 3000 );
 		}
-		bSwing = now < s_flSwingUntil;
+		rgSwing[ h ] = now < s_rgflSwingUntil[ h ];
 	}
 
 	// B639: how fast each hand moves, for a throw, and how long its grip has been down
@@ -3013,24 +3185,31 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	if ( s_bOwnView )
 		RcVrGrabItems();
 
-	// a grip in a holster takes its quick slot into that hand (a buzz when the hand comes into one); elsewhere it is a button
+	// a grip in a holster takes its quick slot into that hand (a buzz when the hand comes into one), or puts its own weapon
+	// away; elsewhere it is a button. A weapon that is let go in one goes there too (RcVrLetGo), also in an empty one
 	for ( int h = 0; h < 2; h++ )
 	{
 		const RcVrHand_t &hand = s_rgHand[ h ];
 		int zone = rc_vr_holsters->value ? RcVrHolster( hand ) : 0;
-		if ( zone && !RcVrSlotFull( zone ) )
+		s_rgZone[ h ] = s_bOwnView && RcVrHands_Holds( h ) && rc_vr_handshots->value ? zone : 0;
+		if ( zone && !RcVrSlotFull( zone ) && !( s_rgZone[ h ] && ( s_rgbGripped[ h ] || ( h == RcVrDropHand() && s_flNextHeld >= 0.3f ) ) ) )
 			zone = 0;	// nothing in it
 		if ( zone && zone != s_rgLastZone[ h ] )
 			RcVrBuzz( h, 800 );
 		s_rgLastZone[ h ] = zone;
-		if ( !zone || s_rgbGripTaken[ h ] || s_bTwoHand || !RcVrPressed( hand, vr::k_EButton_Grip ) || RcVrWasPressed( hand, vr::k_EButton_Grip ) )
+		if ( !zone || !RcVrSlotFull( zone ) || s_rgbGripTaken[ h ] || s_bTwoHand || !RcVrPressed( hand, vr::k_EButton_Grip ) || RcVrWasPressed( hand, vr::k_EButton_Grip ) )
 			continue;
 		char sz[ 32 ];
-		_snprintf( sz, sizeof( sz ), "quicksel %d\n", zone );
+		if ( rc_vr_handshots->value )
+			_snprintf( sz, sizeof( sz ), "rc_vr_weapon take %d %d\n", zone, h == s_iGun ? 0 : 1 );
+		else
+			_snprintf( sz, sizeof( sz ), "quicksel %d\n", zone );
 		sz[ sizeof( sz ) - 1 ] = 0;
-		gEngfuncs.pfnClientCmd( sz );
+		gEngfuncs.pfnServerCmd( sz );
 		s_iQuickSlot = zone;
-		s_iGun = h;
+		s_iTake = h;
+		s_flTake = gEngfuncs.GetClientTime() + 2;
+		RcVrBuzz( h, 2000 );
 		s_rgbGripTaken[ h ] = true;
 	}
 
@@ -3072,6 +3251,8 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 			rgHeld[ act ] = true;
 			if ( !s_rgCtlDown[ c ] )
 				rgPress[ act ] = true;
+			if ( act == RCVB_NEXTSLOT )
+				s_iNextHand = c >= RCVC_RT;
 		}
 		s_rgCtlDown[ c ] = bDown;
 	}
@@ -3082,26 +3263,54 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 			RcVrMagButton( *gun );
 		rgHeld[ RCVB_RELOAD ] = false;
 	}
+	else if ( RcVrPairMode() )
+	{
+		if ( rgPress[ RCVB_RELOAD ] )
+			RcVrPairButton();
+		rgHeld[ RCVB_RELOAD ] = false;
+	}
 	// B639: the next weapon's button held 0.3 s (a buzz) and let go drops or throws the weapon; a shorter press is the next
 	// weapon, as it is let go
 	rgPress[ RCVB_NEXTSLOT ] = false;
 	if ( rgHeld[ RCVB_NEXTSLOT ] )
 	{
-		if ( s_flNextHeld < 0.3f && s_flNextHeld + frametime >= 0.3f && RcVrHands_Holds( s_iGun ) && s_bOwnView )
-			RcVrBuzz( s_iGun, 3000 );
+		if ( s_flNextHeld < 0.3f && s_flNextHeld + frametime >= 0.3f && RcVrHands_Holds( RcVrDropHand() ) && s_bOwnView )
+			RcVrBuzz( RcVrDropHand(), 3000 );
 		s_flNextHeld += frametime;
 	}
 	else if ( s_flNextHeld > 0 )
 	{
-		if ( s_flNextHeld >= 0.3f && RcVrHands_Holds( s_iGun ) && s_bOwnView )
-			RcVrLetGo( s_iGun );
+		if ( s_flNextHeld >= 0.3f && RcVrHands_Holds( RcVrDropHand() ) && s_bOwnView )
+			RcVrLetGo( RcVrDropHand() );
 		else
 			rgPress[ RCVB_NEXTSLOT ] = true;
 		s_flNextHeld = 0;
 	}
-	if ( rgHeld[ RCVB_ATTACK ] && !s_rgButtonDown[ RCVB_ATTACK ] )
-		RcVrBuzz( s_iGun, 2000 );
-	rgHeld[ RCVB_ATTACK ] |= bSwing;
+	const bool bPair = RcVrPair();
+	rgHeld[ RCVB_ATTACK ] |= rgSwing[ s_iGun ];
+	if ( bPair )
+		rgHeld[ RCVB_ATTACK2 ] |= rgSwing[ !s_iGun ];
+	static bool s_rgPulled[ 2 ];
+	for ( int i = 0; i < 2; i++ )
+	{
+		// B642: of two weapons, each trigger is the one's in its hand, which aims from then on
+		int h = i ? !s_iGun : s_iGun, act = i ? RCVB_ATTACK2 : RCVB_ATTACK;
+		if ( rgHeld[ act ] && !s_rgPulled[ i ] && ( !i || bPair ) )
+		{
+			s_iAim = h;
+			RcVrBuzz( h, 2000 );
+		}
+		s_rgPulled[ i ] = rgHeld[ act ];
+	}
+	if ( !bPair )
+		s_iAim = s_iGun;
+	else
+	{
+		// the game's right weapon, the view model in the main hand, has the second attack
+		bool b = rgHeld[ RCVB_ATTACK ];
+		rgHeld[ RCVB_ATTACK ] = rgHeld[ RCVB_ATTACK2 ];
+		rgHeld[ RCVB_ATTACK2 ] = b;
+	}
 	rgHeld[ RCVB_DUCK ] |= s_bPhysCrouch;
 	for ( int act = 0; act < RCVB_COUNT; act++ )
 	{
@@ -3152,6 +3361,8 @@ void RcVR_CreateMove( float frametime, struct usercmd_s *cmd, int active, int bA
 	}
 	else if ( fabsf( tx ) > 0.15f )
 		RcVrTurn( -tx * rc_vr_turnspeed->value * frametime );
+
+	const RcVrHand_t &G = s_rgHand[ s_iAim ];
 
 	// the hands and the head for the aim, from the last view's game eye
 	if ( s_bOwnView )

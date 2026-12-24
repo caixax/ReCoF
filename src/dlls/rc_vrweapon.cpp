@@ -1,5 +1,8 @@
 // ReCoF VR (B639): weapons that leave the hand and come back to it. The VR client (cl_dll rc_vr.cpp) sends
 //   rc_vr_weapon drop <hand> <offset 3> <velocity 3> <forward 3> <up 3>	hand 0: the weapon, 1: the second one of a pair
+//   rc_vr_weapon put <hand> <n>	B642: into the holster of quick slot n
+//   rc_vr_weapon take <n> <hand>	out of it, beside what the other hand has if the two go together
+//   rc_vr_weapon pair out|in <hand>	the magazine of one of two pistols
 //   rc_vr_weapon grab <entity> <offset 3>								a thing on the floor or a table, by hand
 //   rc_vr_weapon mag <out|lost|back|in|own|rack|fix>					B640: the magazine, see RcVrMag
 //   rc_vr_weapon mag <open|shut|round|rack|fix|hand 0|hand 1>			B641: round by round, see RcVrRounds
@@ -13,6 +16,7 @@
 #include "monsters.h"
 #include "weapons.h"
 #include "gamerules.h"
+#include "CoF_Dual_Weapon.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -238,19 +242,34 @@ static char *RcQuickSel( CBasePlayer *pPlayer, int n )
 	return n == 1 ? pPlayer->m_sQuickSel1 : n == 2 ? pPlayer->m_sQuickSel2 : pPlayer->m_sQuickSel3;
 }
 
+// what a hand has: 0 the one with the view model, which of a pair is the right one, 1 the other. Of a single weapon the
+// other hand has nothing
+static CBasePlayerWeapon *RcVrHeld( CBasePlayer *pPlayer, int hand )
+{
+	if ( !pPlayer->m_pActiveItem )
+		return NULL;
+	if ( !FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_dualweapon" ) )
+		return hand ? NULL : (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
+	return pPlayer->GetPlayerWeapon( hand ? pPlayer->m_iDualWeaponLeftID : pPlayer->m_iDualWeaponRightID );
+}
+
+// of a pair, the other one stays in its hand
+static void RcVrKeep( CBasePlayer *pPlayer, CBasePlayerWeapon *pOther )
+{
+	pPlayer->SwitchWeapon( pOther );
+	pPlayer->SetDualWieldWeapon( 0 );
+	pPlayer->m_iDualWeaponLeftAmmo = pPlayer->m_iDualWeaponRightAmmo = -2;
+}
+
 static void RcVrDrop( CBasePlayer *pPlayer )
 {
 	if ( CMD_ARGC() < 15 || !pPlayer->m_pActiveItem || pPlayer->b_GoingThroughADoor )
 		return;
 
 	const int hand = atoi( CMD_ARGV( 2 ) );
-	const bool bDual = FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_dualweapon" );
-	if ( hand && !bDual )
-		return;
-	int id = bDual ? ( hand ? pPlayer->m_iDualWeaponRightID : pPlayer->m_iDualWeaponLeftID ) : pPlayer->m_pActiveItem->m_iId;
-	int other = hand ? pPlayer->m_iDualWeaponLeftID : pPlayer->m_iDualWeaponRightID;
-	CBasePlayerWeapon *pWeapon = bDual ? pPlayer->GetPlayerWeapon( id ) : (CBasePlayerWeapon *)pPlayer->m_pActiveItem;
-	if ( !pWeapon || id < 1 || id >= 32 || pWeapon->pev->iuser3 || pWeapon->pev->max_health == 2 )
+	CBasePlayerWeapon *pWeapon = RcVrHeld( pPlayer, hand ), *pOther = RcVrHeld( pPlayer, !hand );
+	const int id = pWeapon ? pWeapon->m_iId : 0;
+	if ( id < 1 || id >= 32 || pWeapon->pev->iuser3 || pWeapon->pev->max_health == 2 )
 		return;		// those two kinds the game takes away for good when they are dropped
 
 	char szClass[ 64 ];
@@ -276,17 +295,8 @@ static void RcVrDrop( CBasePlayer *pPlayer )
 
 	s_rgQuick[ pPlayer->entindex() ][ id ] = quick;
 
-	// of a pair, the other one stays in its hand
-	if ( bDual )
-	{
-		CBasePlayerWeapon *pOther = pPlayer->GetPlayerWeapon( other );
-		if ( pOther )
-		{
-			pPlayer->SwitchWeapon( pOther );
-			pPlayer->SetDualWieldWeapon( 0 );
-			pPlayer->m_iDualWeaponLeftAmmo = pPlayer->m_iDualWeaponRightAmmo = -2;
-		}
-	}
+	if ( pOther )
+		RcVrKeep( pPlayer, pOther );
 
 	Vector vecVelocity = RcVecArg( 6 ), f = RcVecArg( 9 ), u = RcVecArg( 12 );
 	float speed = vecVelocity.Length();
@@ -298,6 +308,101 @@ static void RcVrDrop( CBasePlayer *pPlayer )
 	u = ( u - f * DotProduct( u, f ) ).Normalize();
 	( (CBasePlayerItem *)pDropped )->RcToss( RcHandAt( pPlayer, RcVecArg( 3 ) ), vecVelocity + pPlayer->pev->velocity,
 		RcHeldAngles( id, f, u ), pPlayer->pev->origin );
+}
+
+static void RcVrQuickSet( CBasePlayer *pPlayer, int n, const char *pszClass )
+{
+	extern int gmsgQSlotClear;
+	const int slot = pszClass[ 0 ] ? RcInventorySlotOf( pPlayer, pszClass ) : 0;
+	strcpy( RcQuickSel( pPlayer, n ), slot ? pszClass : "" );
+	pPlayer->m_iQuickSlotSlot[ n ] = slot;
+	MESSAGE_BEGIN( MSG_ONE, slot ? gmsgQSlotUpdate : gmsgQSlotClear, NULL, pPlayer->pev );
+		WRITE_BYTE( n );
+		WRITE_BYTE( slot );
+	MESSAGE_END();
+}
+
+// B642: a weapon goes into quick slot n's holster and out of the hand; what was in that one changes places with it
+static void RcVrPut( CBasePlayer *pPlayer, int hand, int n )
+{
+	CBasePlayerWeapon *pWeapon = RcVrHeld( pPlayer, hand ), *pOther = RcVrHeld( pPlayer, !hand );
+	if ( !pWeapon || n < 1 || n > 3 )
+		return;
+	if ( FClassnameIs( pWeapon->pev, "weapon_syringe" ) && pWeapon->m_flNextPrimaryAttack > gpGlobals->time )
+		return;		// a syringe in use
+	char szClass[ 64 ], szThere[ 128 ];
+	strncpy( szClass, STRING( pWeapon->pev->classname ), sizeof( szClass ) - 1 );
+	szClass[ sizeof( szClass ) - 1 ] = 0;
+	if ( !RcInventorySlotOf( pPlayer, szClass ) )
+		return;
+	strcpy( szThere, RcQuickSel( pPlayer, n ) );
+	if ( strcmp( szThere, szClass ) )
+	{
+		int was = 0;
+		for ( int k = 1; k <= 3; k++ )
+		{
+			if ( !strcmp( RcQuickSel( pPlayer, k ), szClass ) )
+				was = k;
+		}
+		for ( int k = 1; k <= 3 && !was && szThere[ 0 ]; k++ )
+		{
+			if ( !RcQuickSel( pPlayer, k )[ 0 ] )
+				was = k;
+		}
+		if ( was )
+			RcVrQuickSet( pPlayer, was, szThere );
+		RcVrQuickSet( pPlayer, n, szClass );
+	}
+
+	if ( pOther )
+		RcVrKeep( pPlayer, pOther );
+	else
+	{
+		CBasePlayerItem *pItem = pPlayer->m_pActiveItem;
+		if ( pWeapon->m_bIronSights )
+			pItem->IronsightsFrom();
+		pPlayer->ResetAutoaim();
+		pItem->Holster();
+		pPlayer->m_pLastItem = pItem;
+		pPlayer->m_pActiveItem = NULL;
+		pPlayer->pev->viewmodel = 0;
+		pPlayer->pev->weaponmodel = 0;
+	}
+	EMIT_SOUND_DYN( ENT( pPlayer->pev ), CHAN_ITEM, "inventory/inventory_click.wav", 0.6, ATTN_NORM, 0, PITCH_NORM );
+}
+
+// B642: a weapon of the inventory comes into a hand: beside what the other one has if the game lets the two go together
+static void RcVrInto( CBasePlayer *pPlayer, const char *pszClass, CBasePlayerWeapon *pOther )
+{
+	int id = 0;
+	for ( int i = 1; i <= 27 && !id; i++ )
+	{
+		if ( GetClassnameForId[ i ] && !strcmp( GetClassnameForId[ i ], pszClass ) )
+			id = i;
+	}
+	if ( id && pOther && pOther->m_iId != id && !RcPoliceMP() && pPlayer->CanBeDualWielded( id ) && pPlayer->CanBeDualWielded( pOther->m_iId ) &&
+		!( pPlayer->IsAFlashlight( id ) && pPlayer->IsAFlashlight( pOther->m_iId ) ) )
+	{
+		if ( ( (CBasePlayerWeapon *)pPlayer->m_pActiveItem )->m_bIronSights )
+			pPlayer->m_pActiveItem->IronsightsFrom();
+		pPlayer->GiveDualWeapon( pOther->m_iId, id );
+	}
+	else if ( !pPlayer->m_pActiveItem || !FClassnameIs( pPlayer->m_pActiveItem->pev, pszClass ) )
+		pPlayer->SelectItem( pszClass );
+}
+
+static void RcVrTake( CBasePlayer *pPlayer )
+{
+	const int n = atoi( CMD_ARGV( 2 ) ), hand = atoi( CMD_ARGV( 3 ) ) != 0;
+	if ( CMD_ARGC() < 4 || n < 1 || n > 3 || !RcQuickSel( pPlayer, n )[ 0 ] )
+		return;
+	char szClass[ 128 ];
+	strcpy( szClass, RcQuickSel( pPlayer, n ) );
+	CBasePlayerWeapon *pOwn = RcVrHeld( pPlayer, hand ), *pOther = RcVrHeld( pPlayer, !hand );
+	if ( pOwn && FClassnameIs( pOwn->pev, szClass ) )
+		RcVrPut( pPlayer, hand, n );	// it is this one's holster
+	else if ( pPlayer->HasNamedPlayerItem( szClass ) && !( pOther && FClassnameIs( pOther->pev, szClass ) ) )
+		RcVrInto( pPlayer, szClass, pOther );
 }
 
 static void RcVrGrab( CBasePlayer *pPlayer )
@@ -324,6 +429,8 @@ static void RcVrGrab( CBasePlayer *pPlayer )
 	char szClass[ 64 ];
 	strncpy( szClass, STRING( pItem->pev->classname ), sizeof( szClass ) - 1 );
 	szClass[ sizeof( szClass ) - 1 ] = 0;
+	CBasePlayerWeapon *pOther = RcVrHeld( pPlayer, !atoi( CMD_ARGV( 6 ) ) );
+
 	// B644: the game's rules give a weapon only to who has the use button down (CGameRules::CanHavePlayerItem)
 	const int pressed = pPlayer->m_afButtonPressed;
 	pPlayer->m_afButtonPressed |= IN_USE;
@@ -335,8 +442,7 @@ static void RcVrGrab( CBasePlayer *pPlayer )
 
 	// into the hand, and into the quick slots it was in if nothing else has them
 	int slot = RcInventorySlotOf( pPlayer, szClass );
-	if ( !pPlayer->m_pActiveItem || !FClassnameIs( pPlayer->m_pActiveItem->pev, szClass ) )
-		pPlayer->SelectItem( szClass );
+	RcVrInto( pPlayer, szClass, pOther );
 	for ( int id = 1; slot && id <= 27; id++ )
 	{
 		if ( !GetClassnameForId[ id ] || strcmp( GetClassnameForId[ id ], szClass ) )
@@ -346,12 +452,7 @@ static void RcVrGrab( CBasePlayer *pPlayer )
 		{
 			if ( !( quick & ( 1 << n ) ) || RcQuickSel( pPlayer, n )[ 0 ] )
 				continue;
-			strcpy( RcQuickSel( pPlayer, n ), szClass );
-			pPlayer->m_iQuickSlotSlot[ n ] = slot;
-			MESSAGE_BEGIN( MSG_ONE, gmsgQSlotUpdate, NULL, pPlayer->pev );
-				WRITE_BYTE( n );
-				WRITE_BYTE( slot );
-			MESSAGE_END();
+			RcVrQuickSet( pPlayer, n, szClass );
 		}
 		quick = 0;
 	}
@@ -512,6 +613,39 @@ static void RcVrMag( CBasePlayer *pPlayer, const char *psz )
 	pWeapon->m_flTimeWeaponIdle = gpGlobals->time;	// the slide's animation goes with the rounds
 }
 
+// B642: two pistols, or one with a light beside it: there is no free hand, and the game loads neither. Its magazine
+// falls with its rounds, all but the one in the chamber, and at the hip or the backpack it gets a new one
+static void RcVrPairMag( CBasePlayer *pPlayer, const char *psz, int hand )
+{
+	if ( !pPlayer->m_pActiveItem || !FClassnameIs( pPlayer->m_pActiveItem->pev, "weapon_dualweapon" ) )
+		return;
+	CBasePlayerWeapon *pGun = RcVrHeld( pPlayer, hand );
+	if ( !pGun || ( pGun->m_iId != 3 && pGun->m_iId != 7 && pGun->m_iId != 19 && pGun->m_iId != 21 ) || pGun->m_iPrimaryAmmoType < 0 )
+		return;
+	int &reserve = pPlayer->m_rgAmmo[ pGun->m_iPrimaryAmmoType ];
+	int &rounds = hand ? pPlayer->m_iDualWeaponLeftAmmo : pPlayer->m_iDualWeaponRightAmmo;
+	if ( reserve <= 0 || rounds < 0 )
+		return;
+	if ( !strcmp( psz, "out" ) )
+	{
+		if ( rounds > 1 && pGun->m_iId != 21 )
+			rounds = 1;
+	}
+	else if ( !strcmp( psz, "in" ) )
+	{
+		int n = pGun->iMaxClip() - rounds;
+		n = n > reserve ? reserve : n < 0 ? 0 : n;
+		rounds += n;
+		reserve -= n;
+		pPlayer->TabulateAmmo();
+	}
+	CDualWeapon *pDual = (CDualWeapon *)pPlayer->m_pActiveItem;
+	pDual->UpdateWeaponAmmo();
+	pDual->SetAmmoValues();
+	pDual->m_flTimeWeaponIdle = gpGlobals->time;	// the slides go with the rounds
+	RcDualFor( pPlayer ).m_flNextIdleTime = gpGlobals->time;
+}
+
 // before the active weapon's own frame (CBasePlayer::ItemPostFrame)
 void RcVrMagFrame( CBasePlayer *pPlayer )
 {
@@ -589,6 +723,12 @@ bool RcVrWeaponCommand( edict_t *pEntity, const char *pcmd )
 		RcVrDrop( pPlayer );
 	else if ( FStrEq( CMD_ARGV( 1 ), "grab" ) )
 		RcVrGrab( pPlayer );
+	else if ( FStrEq( CMD_ARGV( 1 ), "put" ) )
+		RcVrPut( pPlayer, atoi( CMD_ARGV( 2 ) ) != 0, atoi( CMD_ARGV( 3 ) ) );
+	else if ( FStrEq( CMD_ARGV( 1 ), "take" ) )
+		RcVrTake( pPlayer );
+	else if ( FStrEq( CMD_ARGV( 1 ), "pair" ) )
+		RcVrPairMag( pPlayer, CMD_ARGV( 2 ), atoi( CMD_ARGV( 3 ) ) != 0 );
 	else if ( FStrEq( CMD_ARGV( 1 ), "mag" ) )
 		RcVrMag( pPlayer, CMD_ARGV( 2 ) );
 	return true;

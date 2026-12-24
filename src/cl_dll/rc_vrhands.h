@@ -24,6 +24,8 @@ typedef float RcVrBones_t[ 128 ][ 3 ][ 4 ];
 
 // once a frame: the model a hand holds (0 left, 1 right), NULL for none, and its animation; and the hands' own model
 void	RcVrHands_Held( int h, studiohdr_t *hdr, const char *name, int seq );
+// its model's file name, "" for none
+const char *RcVrHands_Name( int h );
 void	RcVrHands_Model( studiohdr_t *hdr, const char *name );
 
 // the hand holds something: its model has more than hands in it

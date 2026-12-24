@@ -52,7 +52,7 @@ Reloading by hand, for the guns with a magazine (Glock, P345, VP70, TMP, M16, FA
 3. In: bring it up to the gun; it goes in by itself.
 4. If the gun was empty, the slide or the charging handle: take it with the free hand's grip, pull it back and let go. A does it too.
 
-The round in the chamber stays, so a gun with its magazine out still fires once. Two pistols at once and weapon models with other bones reload with the button.
+The round in the chamber stays, so a gun with its magazine out still fires once. Weapon models with other bones reload with the button.
 
 The guns that are loaded round by round take their rounds from the backpack too: the free hand behind its own shoulder, its grip closed, gets a handful, and with it held at the gun one goes in every half second.
 
@@ -62,7 +62,9 @@ The guns that are loaded round by round take their rounds from the backpack too:
 
 A works the pump and the bolt too, and until they are worked the trigger only clicks. With Pump and bolt on By itself (`rc_vr_pump 0`) the gun does it after each shot, as in the flat game. Reload in the settings (`rc_vr_reload 0`) gives the button's reload to all of them.
 
-Holsters: a hand at the right hip, the left hip or over the right shoulder, then its grip, takes quick slot 1, 2 or 3 into that hand; the controller buzzes when the hand comes into one. A quick slot with nothing in it is no holster. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
+A weapon in each hand: take the second one from its holster, or from the floor, with the free hand. The two that go together are the game's own pairs (pistols, the switchblade, the nightstick, the branch, one light); any other weapon replaces the one in use. Each trigger fires, or swings, what its own hand has, and the shots go where that hand points. With two pistols, or one beside a light, there is no free hand to reload with: A drops the magazines of those that are not full, and a hand taken to a hip or behind its shoulder comes back with its pistol loaded. (The flat game reloads neither.) B held and let go drops the one in the right hand.
+
+Holsters: a hand at the right hip, the left hip or over the right shoulder, then its grip, takes quick slot 1, 2 or 3 into that hand; the controller buzzes when the hand comes into one. The same grip puts it back when the hand has that slot's weapon. Any weapon let go in a holster (B held and let go, or the grip opened with Hold the grip) goes into its quick slot, and what was in it changes places. With everything put away both hands are free. Crouching for real crouches the player. On a ladder and under water the head gives the way up and down.
 
 ## What it does
 
