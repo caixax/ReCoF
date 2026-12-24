@@ -1751,10 +1751,11 @@ static studiohdr_t *RcVrStudio( struct model_s *mod )
 	return mod && mod->type == mod_studio ? (studiohdr_t *)IEngineStudio.Mod_Extradata( mod ) : NULL;
 }
 
-// the player's hands show: in his own view, and on the VR menu's map (B633), whose view is a camera's
+// the player's hands show: in his own view, on the VR menu's map (B633), whose view is a camera's, and before a lock's
+// panel in another one (B650: the fuse box)
 static bool RcVrHandsOn( void )
 {
-	return s_bOwnView || RcVrMenu_Level();
+	return s_bOwnView || RcVrMenu_Level() || s_Object.kind != RCVP_NONE;
 }
 
 // the fingers follow the trigger and the grip, and a finger lifted off its button straightens
@@ -3900,7 +3901,7 @@ static void RcVrPlaceObject( void )
 	// between 20 and 45 degrees down: at the height of the eyes the arm gets tired and the hand hides the keys
 	// (the computer has its keyboard there)
 	up = bLock ? d[ 1 ] / flat : -0.36f;
-	const float most = s_Object.iKeys == RCVK_KEYBOARD ? -0.1f : s_Object.iKeys == RCVK_DIALS ? -0.62f : -0.36f;	// (the padlock is over its buttons)
+	const float most = s_Object.iKeys == RCVK_KEYBOARD ? -0.1f : s_Object.iKeys == RCVK_DIALS ? -0.62f : s_Object.kind == RCVP_FUSES ? -0.8f : -0.36f;	// (the padlock is over its buttons, the fuses over theirs)
 	if ( up > most ) up = most;
 	if ( up < -1 ) up = -1;
 	const float len = sqrtf( 1 + up * up ), f[ 3 ] = { d[ 0 ] / flat / len, up / len, d[ 2 ] / flat / len };
