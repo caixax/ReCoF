@@ -19,6 +19,7 @@ enum
 	RCVP_SAVE,
 	RCVP_YESNO,
 	RCVP_PADLOCK,
+	RCVP_SLOTS,
 };
 
 struct RcVrPanel_t

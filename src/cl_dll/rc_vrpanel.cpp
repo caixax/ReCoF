@@ -16,6 +16,7 @@
 #include "AnimalStatue_guess.h"
 #include "Save_guess.h"
 #include "Yesno_guess.h"
+#include "SaveLoad_guess.h"
 #include "Padlock_guess.h"
 #include "rc_client.h"
 #include "rc_vrpanel.h"
@@ -50,6 +51,8 @@ int RcVrPanel_Find( RcVrPanel_t &panel )
 		RC_PANEL( RCVP_SAVE, gViewPort->m_pSave_guess->m_pImagePanel_guess, NULL, 0.38f, 2 );
 	else if ( RC_OPEN( m_pYesno_guess ) )
 		RC_PANEL( RCVP_YESNO, gViewPort->m_pYesno_guess->m_pImagePanel_guess, NULL, 0.38f, 2 );
+	else if ( RC_OPEN( m_pSaveLoad_guess ) )
+		RC_PANEL( RCVP_SLOTS, gViewPort->m_pSaveLoad_guess->m_pBackground_guess, NULL, 0.46f, 1 );	// B649
 	else if ( RC_OPEN( m_pPadlock_guess ) )
 		RC_PANEL( RCVP_PADLOCK, gViewPort->m_pPadlock_guess->m_pButtons_guess, NULL, 0.2f, 3 );
 #undef RC_OPEN
@@ -95,6 +98,7 @@ void RcVrPanel_Close( void )
 	case RCVP_STATUE:		gViewPort->m_pAnimalStatue_guess->ActionSignal( 1 ); break;
 	case RCVP_SAVE:			gViewPort->m_pSave_guess->ActionSignal( 3 ); break;
 	case RCVP_YESNO:		gViewPort->m_pYesno_guess->ActionSignal( 3 ); break;
+	case RCVP_SLOTS:		gViewPort->m_pSaveLoad_guess->ActionSignal( 1 ); break;
 	case RCVP_PADLOCK:		gViewPort->m_pPadlock_guess->ActionSignal( 5 ); break;
 	}
 }
