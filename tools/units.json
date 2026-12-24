@@ -2042,6 +2042,10 @@
           "source": "src/cl_dll/rc_vrhands.cpp"
         },
         {
+          "name": "cl_dll/rc_vrpanel",
+          "source": "src/cl_dll/rc_vrpanel.cpp"
+        },
+        {
           "name": "cl_dll/rc_discord",
           "source": "src/cl_dll/rc_discord.cpp"
         },
@@ -9959,6 +9963,7 @@
           "cl_dll/rc_vr",
           "cl_dll/rc_vrmenu",
           "cl_dll/rc_vrhands",
+          "cl_dll/rc_vrpanel",
           "cl_dll/rc_discord",
           "cl_dll/rc_practice",
           "cl_dll/rc_steamnet",

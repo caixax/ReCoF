@@ -61,7 +61,7 @@ bool	RcVR_HandOffset( float *off );
 float	RcVR_BoneScale( struct cl_entity_s *ent );
 
 // B636, gl_studiomodel.cpp: which meshes of a model are drawn: a weapon without its hands, the hands alone, or all
-enum { RCVR_MESH_ALL, RCVR_MESH_WEAPON, RCVR_MESH_HANDS };
+enum { RCVR_MESH_ALL, RCVR_MESH_WEAPON, RCVR_MESH_HANDS, RCVR_MESH_NONE };
 int		RcVR_Meshes( struct cl_entity_s *ent );
 bool	RcVR_SkipMesh( int iMeshes, void *pStudioHeader, const void *pSubModel, const void *pMesh, const char *texture );
 // one of the two hands' own models

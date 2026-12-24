@@ -36,11 +36,13 @@
 #include "log.h"
 #include "rc_vr.h"
 #include "rc_vrhands.h"
+#include "rc_vrpanel.h"
 #include "vgui_TeamFortressViewport.h"
 #include "HUDControl_guess.h"
 #include "ammo.h"
 #include "ammohistory.h"
 #include "r_efx.h"
+#include "event_api.h"
 #include "parsemsg.h"
 
 #include <windows.h>
@@ -255,6 +257,14 @@ static bool			s_bPointerOnScreen;
 static float		s_flPointerU, s_flPointerV;
 static float		s_rgPointerHit[ 3 ];
 static bool			s_bCursorMode;
+
+// B645: a lock or another thing the game shows on a flat panel, small in the world (rc_vrpanel.cpp)
+static RcVrPanel_t	s_Object;							// kind RCVP_NONE: none is open
+static float		s_rgObjectPose[ 3 ][ 4 ];			// as s_rgScreenPose
+static bool			s_bFinger;							// a finger is near it: the pointer is under it, not the laser's
+static bool			s_bFingerDown;						// and it presses
+static int			s_iObjectWas;						// the one the pose is for
+static float		s_rgTipAt[ 2 ][ 3 ];				// the fingertips: along it and up it from its bottom left corner, and before it, metres
 
 // B637: what the controllers' buttons do: each control has an archived cvar, rc_vr_bind_<id>, with an action's id
 enum
@@ -528,6 +538,9 @@ static void RcVrInfo_f( void )
 		gEngfuncs.Con_Printf( "  rounds: left %d, right %d\n", RcVrPairRounds( 0 ), RcVrPairRounds( 1 ) );
 	else if ( gHUD.m_Ammo.m_pWeapon )
 		gEngfuncs.Con_Printf( "  %s: %d rounds and %d\n", gHUD.m_Ammo.m_pWeapon->szName, gHUD.m_Ammo.m_pWeapon->iClip, gWR.CountAmmo( gHUD.m_Ammo.m_pWeapon->iAmmoType ) );
+	if ( s_Object.kind != RCVP_NONE )
+		gEngfuncs.Con_Printf( "  panel %d, %.3f m wide of %.0f x %.0f; fingertips %.3f %.3f %.3f and %.3f %.3f %.3f\n", s_Object.kind, s_Object.width, s_Object.w, s_Object.h,
+			s_rgTipAt[ 0 ][ 0 ], s_rgTipAt[ 0 ][ 1 ], s_rgTipAt[ 0 ][ 2 ], s_rgTipAt[ 1 ][ 0 ], s_rgTipAt[ 1 ][ 1 ], s_rgTipAt[ 1 ][ 2 ] );
 }
 
 static void __stdcall RcVrSwap( HDC hDC );
@@ -760,12 +773,16 @@ static bool RcVrMakeEye( int e )
 static const char *s_pszVrVertex =
 	"void main() { gl_Position = ftransform(); gl_TexCoord[0] = gl_MultiTexCoord0; gl_FrontColor = gl_Color; }\n";
 // opaque 0: the HUD, dark parts see-through; 1: a panel; 2 (B633): glass, what is drawn is solid and the rest a dark
-// pane the world shows through
+// pane the world shows through; 3 (B645): cut out along its black
 static const char *s_pszVrFragment =
 	"uniform sampler2D tex; uniform float opaque; uniform float fade;\n"
 	"void main() {\n"
 	"  vec4 c = texture2D( tex, gl_TexCoord[0].xy );\n"
 	"  float a = max( c.r, max( c.g, c.b ) );\n"
+	"  if ( opaque > 2.5 ) {\n"
+	"    gl_FragColor = vec4( c.rgb, clamp( a * 16.0, 0.0, 1.0 ) * fade );\n"
+	"    return;\n"
+	"  }\n"
 	"  if ( opaque > 1.5 ) {\n"
 	"    gl_FragColor = vec4( c.rgb, max( clamp( a * 16.0, 0.0, 1.0 ), 0.3 ) * fade );\n"
 	"    return;\n"
@@ -1171,7 +1188,8 @@ static void RcVrResolve( void )
 	{
 		s_gl.BindFramebuffer( GL_READ_FRAMEBUFFER, s_rgMsFbo[ e ] );
 		s_gl.BindFramebuffer( GL_DRAW_FRAMEBUFFER, s_rgFbo[ e ] );
-		s_gl.BlitFramebuffer( 0, 0, s_iEyeW, s_iEyeH, 0, 0, s_iEyeW, s_iEyeH, GL_COLOR_BUFFER_BIT, GL_NEAREST );
+		// B645: the depth too for a lock's panel, which the hands are in front of
+		s_gl.BlitFramebuffer( 0, 0, s_iEyeW, s_iEyeH, 0, 0, s_iEyeW, s_iEyeH, GL_COLOR_BUFFER_BIT | ( s_Object.kind ? GL_DEPTH_BUFFER_BIT : 0 ), GL_NEAREST );
 	}
 	s_gl.BindFramebuffer( GL_FRAMEBUFFER, 0 );
 }
@@ -1774,6 +1792,7 @@ static void RcVrPoses( RcVrHandPose_t *pose )
 		pose[ h ].trigger = hand.trigger;
 		pose[ h ].grip = hand.grip;
 		pose[ h ].thumb = hand.thumb;
+		pose[ h ].bPoint = s_Object.kind != RCVP_NONE;
 	}
 }
 
@@ -1871,11 +1890,15 @@ int RcVR_Meshes( struct cl_entity_s *ent )
 	if ( RcVR_IsHand( ent ) )
 		return RCVR_MESH_HANDS;
 	int h = s_bActive ? RcVrHandOf( ent ) : -1;
+	if ( h >= 0 && s_Object.kind != RCVP_NONE )
+		return RCVR_MESH_NONE;	// B645: both hands are free for the lock
 	return h >= 0 && RcVrHands_HasHands( h ) ? RCVR_MESH_WEAPON : RCVR_MESH_ALL;
 }
 
 bool RcVR_SkipMesh( int iMeshes, void *pStudioHeader, const void *pSubModel, const void *pMesh, const char *texture )
 {
+	if ( iMeshes == RCVR_MESH_NONE )
+		return true;
 	return RcVrHands_IsHandMesh( (studiohdr_t *)pStudioHeader, (const mstudiomodel_t *)pSubModel, (const mstudiomesh_t *)pMesh, texture ) != ( iMeshes == RCVR_MESH_HANDS );
 }
 
@@ -2153,7 +2176,9 @@ static void RcVrPointerInput( void )
 {
 	RcVrHand_t &L = s_rgHand[ 0 ], &R = s_rgHand[ 1 ];
 	bool bTrigger = s_rgHand[ RcVrMainHand() ].state.rAxis[ 1 ].x > 0.6f;
-	if ( s_bPointerOnScreen || !bTrigger )
+	if ( s_bFinger )
+		RcVrMouse( s_bFingerDown );
+	else if ( s_bPointerOnScreen || !bTrigger )
 		RcVrMouse( bTrigger );
 
 	// B637: the inventory's button closes it (the trigger clicks, the stick scrolls)
@@ -2169,7 +2194,9 @@ static void RcVrPointerInput( void )
 		( RcVrPressed( L, vr::k_EButton_ApplicationMenu ) && !RcVrWasPressed( L, vr::k_EButton_ApplicationMenu ) ) )
 	{
 		// B633: one of ReCoF's pages goes a step back itself; Escape would bring the game's own menu over it
-		if ( RcVrGameUIVisible() || !RcRml_VrBack() )
+		if ( s_Object.kind != RCVP_NONE )
+			RcVrPanel_Close();	// B645
+		else if ( RcVrGameUIVisible() || !RcRml_VrBack() )
 			RcVrKey( VK_ESCAPE );
 	}
 
@@ -3614,7 +3641,7 @@ static bool RcVrPointer( float m[ 3 ][ 4 ], float w, float h )
 }
 
 // iOpaque: 0 the HUD, 1 a panel, 2 glass (s_pszVrFragment)
-static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, int iOpaque )
+static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, int iOpaque, float u0 = 0, float v0 = 0, float u1 = 1, float v1 = 1 )
 {
 	float hw = w * 0.5f, hh = h * 0.5f;
 	float corner[ 4 ][ 3 ];
@@ -3640,10 +3667,10 @@ static void RcVrDrawScreen( float m[ 3 ][ 4 ], float w, float h, int iOpaque )
 		gl.glBlendFunc( GL_ONE, GL_ONE );
 	gl.glColor4f( 1, 1, 1, 1 );
 	gl.glBegin( GL_QUADS );
-	gl.glTexCoord2f( 0, 0 ); gl.glVertex3f( corner[ 0 ][ 0 ], corner[ 0 ][ 1 ], corner[ 0 ][ 2 ] );
-	gl.glTexCoord2f( 1, 0 ); gl.glVertex3f( corner[ 1 ][ 0 ], corner[ 1 ][ 1 ], corner[ 1 ][ 2 ] );
-	gl.glTexCoord2f( 1, 1 ); gl.glVertex3f( corner[ 2 ][ 0 ], corner[ 2 ][ 1 ], corner[ 2 ][ 2 ] );
-	gl.glTexCoord2f( 0, 1 ); gl.glVertex3f( corner[ 3 ][ 0 ], corner[ 3 ][ 1 ], corner[ 3 ][ 2 ] );
+	gl.glTexCoord2f( u0, v0 ); gl.glVertex3f( corner[ 0 ][ 0 ], corner[ 0 ][ 1 ], corner[ 0 ][ 2 ] );
+	gl.glTexCoord2f( u1, v0 ); gl.glVertex3f( corner[ 1 ][ 0 ], corner[ 1 ][ 1 ], corner[ 1 ][ 2 ] );
+	gl.glTexCoord2f( u1, v1 ); gl.glVertex3f( corner[ 2 ][ 0 ], corner[ 2 ][ 1 ], corner[ 2 ][ 2 ] );
+	gl.glTexCoord2f( u0, v1 ); gl.glVertex3f( corner[ 3 ][ 0 ], corner[ 3 ][ 1 ], corner[ 3 ][ 2 ] );
 	gl.glEnd();
 	if ( s_iProgram )
 		rcgl.glUseProgram( 0 );
@@ -3698,6 +3725,276 @@ static void RcVrVignette( int e )
 	gl.glEnd();
 }
 
+// ------------------------------------------------------------------------------------------------------------
+// B645: a lock's panel in the world
+
+// where a point of tracking space is on a panel: from its bottom left corner (0 to 1), and metres in front of it
+static void RcVrOnPanel( const float m[ 3 ][ 4 ], float w, float h, const float *p, float &u, float &v, float &z )
+{
+	float q[ 3 ] = { p[ 0 ] - m[ 0 ][ 3 ], p[ 1 ] - m[ 1 ][ 3 ], p[ 2 ] - m[ 2 ][ 3 ] };
+	u = ( q[ 0 ] * m[ 0 ][ 0 ] + q[ 1 ] * m[ 1 ][ 0 ] + q[ 2 ] * m[ 2 ][ 0 ] ) / w + 0.5f;
+	v = ( q[ 0 ] * m[ 0 ][ 1 ] + q[ 1 ] * m[ 1 ][ 1 ] + q[ 2 ] * m[ 2 ][ 1 ] ) / h + 0.5f;
+	z = q[ 0 ] * m[ 0 ][ 2 ] + q[ 1 ] * m[ 1 ][ 2 ] + q[ 2 ] * m[ 2 ][ 2 ];
+}
+
+static float RcVrObjectHeight( void )
+{
+	return s_Object.width * s_Object.h / ( s_Object.w > 1 ? s_Object.w : 1 );
+}
+
+// a line that stops at the world and its brushes; the boxes round models, seen or not, are gone through
+static pmtrace_t *RcVrWallLine( float *start, float *end )
+{
+	int skip = -1;
+	pmtrace_t *tr;
+	for ( int i = 0; ; i++ )
+	{
+		tr = gEngfuncs.PM_TraceLine( start, end, PM_TRACELINE_PHYSENTSONLY | PM_STUDIO_IGNORE, 2, skip );
+		physent_t *pe = tr->fraction < 1 && tr->ent > 0 ? gEngfuncs.pEventAPI->EV_GetPhysent( tr->ent ) : NULL;
+		if ( !pe || pe->solid == SOLID_BSP || i == 3 )
+			return tr;
+		skip = tr->ent;
+	}
+}
+
+// what the player used: the thing of a small size on the line of the hand (as the server's, B646) or of the eyes, else
+// what they look at
+static bool RcVrObjectPlace( float *at )
+{
+	const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	float t[ 3 ] = { -hmd.m[ 0 ][ 2 ], -hmd.m[ 1 ][ 2 ], -hmd.m[ 2 ][ 2 ] }, eyes[ 3 ];
+	RcVrDirToGame( t, eyes, s_flBaseYaw );
+	bool bAny = false;
+	for ( int l = 0; l < 2; l++ )
+	{
+		if ( !l && !s_rgHand[ s_iAim ].valid )
+			continue;
+		const float *dir = l ? eyes : s_rgHand[ s_iAim ].fwd;
+		float start[ 3 ], end[ 3 ];
+		if ( l )
+		{
+			VectorCopy( s_rgHeadGame, start );
+		}
+		else
+			RcVrGunOrigin( start );
+		for ( int i = 0; i < 3; i++ )
+			end[ i ] = start[ i ] + dir[ i ] * 110;
+		pmtrace_t *tr = RcVrWallLine( start, end );
+		if ( tr->fraction >= 1 || tr->startsolid )
+			continue;
+		// a small brush entity there (the lock's button): its middle
+		float hit[ 3 ];
+		VectorCopy( tr->endpos, hit );
+		for ( int e = 1; e < 2048; e++ )
+		{
+			cl_entity_t *ent = gEngfuncs.GetEntityByIndex( e );
+			if ( !ent || !ent->model || ent->model->type != mod_brush )
+				continue;
+			int i;
+			for ( i = 0; i < 3; i++ )
+			{
+				float lo = ent->curstate.origin[ i ] + ent->model->mins[ i ], hi = ent->curstate.origin[ i ] + ent->model->maxs[ i ];
+				if ( hi - lo > 48 || hit[ i ] < lo - 2 || hit[ i ] > hi + 2 )
+					break;
+				at[ i ] = ( lo + hi ) * 0.5f;
+			}
+			if ( i == 3 )
+				return true;
+		}
+		if ( l )
+		{
+			VectorCopy( hit, at );
+			bAny = true;
+		}
+	}
+	return bAny;
+}
+
+// the panel on the line from the eyes to the lock, facing them: right before the lock when it is near, else as far as
+// a hand reaches; none in sight (the phone out of the pocket): before the player, a little down
+static void RcVrPlaceObject( void )
+{
+	const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	const float scale = rc_vr_scale->value, w = s_Object.width, h = RcVrObjectHeight();
+	float at[ 3 ] = { 0, 0, 0 }, d[ 3 ] = { -hmd.m[ 0 ][ 2 ], -hmd.m[ 1 ][ 2 ], -hmd.m[ 2 ][ 2 ] }, dist = 0.45f, up = 0;
+	const bool bLock = s_Object.kind != RCVP_PHONE && RcVrObjectPlace( at );
+	if ( bLock )
+	{
+		float g[ 3 ] = { at[ 0 ] - s_rgHeadGame[ 0 ], at[ 1 ] - s_rgHeadGame[ 1 ], at[ 2 ] - s_rgHeadGame[ 2 ] };
+		RcVrDirToTracking( g, d, s_flBaseYaw );
+		dist = sqrtf( d[ 0 ] * d[ 0 ] + d[ 1 ] * d[ 1 ] + d[ 2 ] * d[ 2 ] ) / scale - 0.03f;
+		if ( dist > 0.5f ) dist = 0.5f;
+		if ( dist < 0.4f ) dist = 0.4f;
+	}
+	float flat = sqrtf( d[ 0 ] * d[ 0 ] + d[ 2 ] * d[ 2 ] );
+	if ( flat < 0.001f )
+		d[ 0 ] = 0, d[ 2 ] = -1, flat = 1;
+	// between 20 and 45 degrees down: at the height of the eyes the arm gets tired and the hand hides the keys
+	up = bLock ? d[ 1 ] / flat : -0.36f;
+	if ( up > -0.36f ) up = -0.36f;
+	if ( up < -1 ) up = -1;
+	const float len = sqrtf( 1 + up * up ), f[ 3 ] = { d[ 0 ] / flat / len, up / len, d[ 2 ] / flat / len };
+	const float r[ 3 ] = { -d[ 2 ] / flat, 0, d[ 0 ] / flat };
+	const float u[ 3 ] = { r[ 1 ] * f[ 2 ] - r[ 2 ] * f[ 1 ], r[ 2 ] * f[ 0 ] - r[ 0 ] * f[ 2 ], r[ 0 ] * f[ 1 ] - r[ 1 ] * f[ 0 ] };
+
+	// nearer when a corner would be in a wall
+	for ( int c = 0; c < 4; c++ )
+	{
+		float t[ 3 ], g[ 3 ], start[ 3 ], end[ 3 ];
+		for ( int i = 0; i < 3; i++ )
+			t[ i ] = f[ i ] * dist + r[ i ] * w * ( c & 1 ? 0.5f : -0.5f ) + u[ i ] * h * ( c & 2 ? 0.5f : -0.5f );
+		RcVrDirToGame( t, g, s_flBaseYaw );
+		VectorCopy( s_rgHeadGame, start );
+		for ( int i = 0; i < 3; i++ )
+			end[ i ] = start[ i ] + g[ i ] * scale * 1.04f;
+		pmtrace_t *tr = RcVrWallLine( start, end );
+		if ( !tr->startsolid && tr->fraction < 1 )
+			dist *= tr->fraction;
+	}
+	if ( dist < 0.25f )
+		dist = 0.25f;
+	if ( rc_vr_debug->value )
+		gEngfuncs.Con_Printf( "ReCoF VR: panel %d, lock %d at %.0f %.0f %.0f, %.2f m away, %.0f %.0f %.0f %.0f in the window\n", s_Object.kind, bLock, at[ 0 ], at[ 1 ], at[ 2 ], dist,
+			s_Object.x, s_Object.y, s_Object.w, s_Object.h );
+
+	for ( int i = 0; i < 3; i++ )
+	{
+		s_rgObjectPose[ i ][ 0 ] = r[ i ];
+		s_rgObjectPose[ i ][ 1 ] = u[ i ];
+		s_rgObjectPose[ i ][ 2 ] = -f[ i ];
+		s_rgObjectPose[ i ][ 3 ] = hmd.m[ i ][ 3 ] + f[ i ] * dist;
+	}
+}
+
+// the open panel, put in its place when it opens
+static void RcVrObject( bool bWorld )
+{
+	const int was = s_Object.kind;
+	if ( !bWorld || !s_bCursorMode || !RcVrHmdValid() || RcVrGameUIVisible() || RcRml_VrVisible() )
+	{
+		// under a menu it waits where it is
+		if ( !bWorld || !s_bCursorMode )
+			s_iObjectWas = RCVP_NONE;
+		s_Object.kind = RCVP_NONE;
+		return;
+	}
+	if ( RcVrPanel_Find( s_Object ) == RCVP_NONE )
+		s_iObjectWas = RCVP_NONE;
+	else if ( s_Object.kind != s_iObjectWas || !s_bScreenPlaced )
+	{
+		s_iObjectWas = s_Object.kind;
+		s_bScreenPlaced = true;
+		RcVrPlaceObject();
+	}
+	if ( !was || !s_Object.kind )
+		s_bFinger = s_bFingerDown = false;
+}
+
+// the window's pointer from a place on the panel
+static void RcVrObjectPointer( float u, float v, int w, int h )
+{
+	s_flPointerU = ( s_Object.x + u * s_Object.w ) / w;
+	s_flPointerV = 1 - ( s_Object.y + ( 1 - v ) * s_Object.h ) / h;
+}
+
+// the fingertips: one that goes through the panel from its front presses there until it is out again
+static void RcVrFingertips( int w, int h )
+{
+	static float s_rgflZ[ 2 ];
+	static int s_iPress = -1;
+	static float s_flU, s_flV;
+	const vr::HmdMatrix34_t &hmd = s_rgPoses[ vr::k_unTrackedDeviceIndex_Hmd ].mDeviceToAbsoluteTracking;
+	const float ph = RcVrObjectHeight();
+	int near_ = -1;
+	float best = 0.09f, nu = 0, nv = 0;
+	if ( !s_bFingerDown )
+		s_iPress = -1;
+	for ( int i = 0; i < 2; i++ )
+	{
+		float tip[ 3 ], t[ 3 ], u, v, z;
+		if ( !s_rgHand[ i ].valid || !RcVrHands_Tip( i, tip ) )
+		{
+			s_rgflZ[ i ] = -1;
+			continue;
+		}
+		for ( int k = 0; k < 3; k++ )
+			tip[ k ] -= s_rgHeadGame[ k ];
+		RcVrDirToTracking( tip, t, s_flBaseYaw );
+		for ( int k = 0; k < 3; k++ )
+			t[ k ] = hmd.m[ k ][ 3 ] + t[ k ] / rc_vr_scale->value;
+		RcVrOnPanel( s_rgObjectPose, s_Object.width, ph, t, u, v, z );
+		s_rgTipAt[ i ][ 0 ] = u * s_Object.width;
+		s_rgTipAt[ i ][ 1 ] = v * ph;
+		s_rgTipAt[ i ][ 2 ] = z;
+		const bool bOn = u >= 0 && u <= 1 && v >= 0 && v <= 1;
+		if ( s_iPress == i )
+		{
+			// it stays where it went in, so that a hand that slides a little still presses that key
+			if ( z > 0.008f || z < -0.12f || u < -0.1f || u > 1.1f || v < -0.1f || v > 1.1f )
+			{
+				s_iPress = -1;
+				s_bFingerDown = false;
+			}
+		}
+		else if ( s_iPress < 0 && bOn && z <= 0 && s_rgflZ[ i ] > 0 && s_rgflZ[ i ] < 0.3f )
+		{
+			s_iPress = i;
+			s_bFingerDown = true;
+			s_flU = u;
+			s_flV = v;
+			RcVrBuzz( i, 2500 );
+		}
+		if ( bOn && z > 0 && z < best )
+		{
+			best = z;
+			near_ = i;
+			nu = u;
+			nv = v;
+		}
+		s_rgflZ[ i ] = z;
+	}
+	s_bFinger = s_iPress >= 0 || near_ >= 0;
+	if ( s_iPress >= 0 )
+		RcVrObjectPointer( s_flU, s_flV, w, h );
+	else if ( near_ >= 0 )
+		RcVrObjectPointer( nu, nv, w, h );
+}
+
+static void RcVrDrawObject( int e )
+{
+	// the eye's depth, as the engine drew it (its near plane is the wrapper's 2 units), hides what a hand is before
+	const float n = 2 / rc_vr_scale->value, f = 8192 / rc_vr_scale->value;
+	gl.glMatrixMode( GL_PROJECTION );
+	gl.glPushMatrix();
+	gl.glLoadIdentity();
+	gl.glFrustum( s_rgTan[ e ][ 0 ] * n, s_rgTan[ e ][ 1 ] * n, s_rgTan[ e ][ 2 ] * n, s_rgTan[ e ][ 3 ] * n, n, f );
+	gl.glDepthRange( s_rgDepthRange[ 0 ], s_rgDepthRange[ 1 ] );
+	gl.glDepthFunc( GL_LEQUAL );
+	gl.glDepthMask( GL_FALSE );
+	gl.glEnable( GL_DEPTH_TEST );
+	const float w = (float)s_iScreenW, h = (float)s_iScreenH;
+	RcVrDrawScreen( s_rgObjectPose, s_Object.width, RcVrObjectHeight(), s_Object.iOpaque, s_Object.x / w, 1 - ( s_Object.y + s_Object.h ) / h,
+		( s_Object.x + s_Object.w ) / w, 1 - s_Object.y / h );
+	gl.glDisable( GL_DEPTH_TEST );
+	gl.glPopMatrix();
+	gl.glMatrixMode( GL_MODELVIEW );
+
+	// where the finger is over, seen through the hand
+	if ( s_bFinger )
+	{
+		float u = ( s_flPointerU * w - s_Object.x ) / s_Object.w - 0.5f, v = 0.5f - ( ( 1 - s_flPointerV ) * h - s_Object.y ) / s_Object.h, p[ 3 ];
+		for ( int i = 0; i < 3; i++ )
+			p[ i ] = s_rgObjectPose[ i ][ 3 ] + s_rgObjectPose[ i ][ 0 ] * u * s_Object.width + s_rgObjectPose[ i ][ 1 ] * v * RcVrObjectHeight();
+		gl.glEnable( GL_BLEND );
+		gl.glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
+		s_gl.PointSize( s_bFingerDown ? 16.0f : 11.0f );
+		gl.glColor4f( 1, s_bFingerDown ? 0.75f : 0.3f, 0.2f, s_bFingerDown ? 1.0f : 0.8f );
+		gl.glBegin( GL_POINTS );
+		gl.glVertex3f( p[ 0 ], p[ 1 ], p[ 2 ] );
+		gl.glEnd();
+	}
+}
+
 static void RcVrDrawOverlays( int e, float screen[ 3 ][ 4 ], float sw, float sh, bool bMenu, bool bWorld )
 {
 	s_gl.BindFramebuffer( GL_FRAMEBUFFER, s_rgFbo[ e ] );
@@ -3736,14 +4033,17 @@ static void RcVrDrawOverlays( int e, float screen[ 3 ][ 4 ], float sw, float sh,
 	gl.glDisable( GL_FOG );
 
 	// B633: the VR menu's page, and everything on its map, is glass in the street or in the paused game
-	RcVrDrawScreen( screen, sw, sh, !bMenu ? 0 : bWorld && ( RcVrMenu_Level() || RcRml_VrVisible() ) ? 2 : 1 );
+	if ( s_Object.kind != RCVP_NONE )
+		RcVrDrawObject( e );
+	else
+		RcVrDrawScreen( screen, sw, sh, !bMenu ? 0 : bWorld && ( RcVrMenu_Level() || RcRml_VrVisible() ) ? 2 : 1 );
 
 	gl.glDisable( GL_TEXTURE_2D );
 	gl.glEnable( GL_BLEND );
 	gl.glBlendFunc( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA );
 
 	// the pointer on the screen, else the hands in a menu
-	if ( s_bPointerOnScreen && s_rgHand[ RcVrMainHand() ].valid )
+	if ( s_bPointerOnScreen && !s_bFinger && s_rgHand[ RcVrMainHand() ].valid )
 	{
 		s_gl.LineWidth( 3 );
 		gl.glColor4f( 0.9f, 0.15f, 0.1f, 0.8f );
@@ -3895,6 +4195,7 @@ static void __stdcall RcVrSwap( HDC hDC )
 	bool bMenu = !bWorld || s_bCursorMode;
 	if ( !bWorld )
 		s_bCursorMode = true;
+	RcVrObject( bWorld );
 
 	if ( RcVrHmdValid() )
 	{
@@ -3918,7 +4219,16 @@ static void __stdcall RcVrSwap( HDC hDC )
 			RcVrUpdateBody( s_rgGameEye, s_flBaseYaw, s_bOwnView );
 		}
 
-		s_bPointerOnScreen = s_bCursorMode && RcVrPointer( screen, sw, sh );
+		if ( s_Object.kind != RCVP_NONE )
+		{
+			RcVrFingertips( w, h );
+			if ( !s_bFinger && ( s_bPointerOnScreen = RcVrPointer( s_rgObjectPose, s_Object.width, RcVrObjectHeight() ) ) )
+				RcVrObjectPointer( s_flPointerU, s_flPointerV, w, h );
+			else if ( s_bFinger )
+				s_bPointerOnScreen = true;
+		}
+		else
+			s_bPointerOnScreen = s_bCursorMode && RcVrPointer( screen, sw, sh );
 		if ( s_bPointerOnScreen && s_hWnd )
 		{
 			RECT rc;

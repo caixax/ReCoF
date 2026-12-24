@@ -941,6 +941,15 @@ void RcVrHands_Model( studiohdr_t *hdr, const char *name )
 		s_Hands.palm[ s ] = RcVhFrame( hdr, s_Hands.rest, s, s_Hands.frame[ s ] );
 }
 
+static float	s_rgTip[ 2 ][ 3 ];
+static bool		s_rgbTip[ 2 ];
+
+bool RcVrHands_Tip( int h, float *tip )
+{
+	memcpy( tip, s_rgTip[ h ], sizeof( s_rgTip[ h ] ) );
+	return s_rgbTip[ h ];
+}
+
 bool RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, bool bTwoHand, bool bArms, float palm, float &scale )
 {
 	if ( hdr->length != s_Hands.length || s_Hands.palm[ h ] <= 0 || !pose[ h ].valid )
@@ -954,7 +963,9 @@ bool RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones
 	RcVhAxes( pose[ h ], axes );
 	RcVhHandle( h, pose[ h ].handle, f );
 	RcVhRot( axes, f, false, hand );
-	if ( RcVrHands_Holds( h ) )
+	if ( pose[ h ].bPoint )
+		flIndex = 0, flGrip = 0.95f, flThumb = 0.85f;
+	else if ( RcVrHands_Holds( h ) )
 	{
 		const RcVhHeld_t &held = s_rgHeld[ h ];
 		if ( held.iKind == RCVH_BARREL )
@@ -1026,6 +1037,22 @@ bool RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones
 	RcMat_t rot, world;
 	RcVhRot( hand, own, true, rot );
 	RcVhPlace( rot, s, c, pos, world );
+	// B645: the first finger's end, most of a joint's length on from its last bone
+	int rgJoint[ 3 ] = { -1, -1, -1 };
+	for ( int b = 0; b < hdr->numbones; b++ )
+	{
+		int side, finger, joint;
+		if ( RcVhFinger( pbones[ b ].name, side, finger, joint ) && side == h && finger == 1 )
+			rgJoint[ joint ] = b;
+	}
+	if ( rgJoint[ 1 ] >= 0 && rgJoint[ 2 ] >= 0 )
+	{
+		float end[ 3 ];
+		for ( int i = 0; i < 3; i++ )
+			end[ i ] = p.m[ rgJoint[ 2 ] ][ i ][ 3 ] * 1.9f - p.m[ rgJoint[ 1 ] ][ i ][ 3 ] * 0.9f;
+		RcVhPoint( world, end, s_rgTip[ h ] );
+		s_rgbTip[ h ] = true;
+	}
 	int iWrist = RcVhBone( hdr, h ? 'r' : 'l', "wr", "wrist" );
 	float w[ 3 ] = { p.m[ iWrist ][ 0 ][ 3 ], p.m[ iWrist ][ 1 ][ 3 ], p.m[ iWrist ][ 2 ][ 3 ] }, wrist[ 3 ];
 	RcVhPoint( world, w, wrist );

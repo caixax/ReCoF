@@ -18,6 +18,7 @@ struct RcVrHandPose_t
 	float	fwd[ 3 ], right[ 3 ], up[ 3 ];	// the aim's axes
 	float	handle;							// degrees from the aim up to the controller's handle
 	float	trigger, grip, thumb;			// the fingers: 0 open, 1 closed
+	bool	bPoint;							// B645: what it holds is put away and its first finger points
 };
 
 typedef float RcVrBones_t[ 128 ][ 3 ][ 4 ];
@@ -89,6 +90,9 @@ void	RcVrHands_FromGun( int h, const RcVrHandPose_t &pose, float palm, const flo
 bool	RcVrHands_ItemBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, float palm, float &scale );
 // one hand of the hands' model; bTwoHand: a free hand holds the gun of the other one
 bool	RcVrHands_HandBones( int h, studiohdr_t *hdr, RcVrBones_t *bones, RcVrBones_t *light, const RcVrHandPose_t *pose, bool bTwoHand, bool bArms, float palm, float &scale );
+
+// B645: where the end of its first finger was drawn, in the game; false when the hand was not drawn yet
+bool	RcVrHands_Tip( int h, float *tip );
 
 // a mesh of a weapon model that is a hand, a glove or a sleeve
 bool	RcVrHands_IsHandMesh( studiohdr_t *hdr, const mstudiomodel_t *sub, const mstudiomesh_t *mesh, const char *texture );
