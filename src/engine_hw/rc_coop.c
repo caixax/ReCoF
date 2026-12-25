@@ -284,10 +284,13 @@ void CL_Disconnect_f( void );
 /*
 B394: story co-op proximity voice. Retail plays every voice on the listener's own entity, so it is flat and the same
 from anywhere. In story co-op (the server's physinfo "rcc" 1) with client.dll's rc_voice_3d on, a teammate's voice
-plays on his entity, so the mixer places it where he stands and lowers it with distance (silent at rc_voice_range
-units, as the mixer's attenuation is its 1000-unit clip distance divided by the range); and when the world stands
-between the listener and the speaker's head, his samples go through a one-pole low pass (about 800 Hz at the
-mixer's 22050 Hz) at rc_voice_wall percent of the volume, eased in and out. Integer arithmetic and constants in this
+plays on his entity, so the mixer pans it to where he stands; it is lowered with distance (silent at rc_voice_range
+units), and when the world stands between the listener and the speaker's head, his samples go through a one-pole low
+pass (about 800 Hz at the mixer's 22050 Hz) at rc_voice_wall percent of the volume, eased in and out.
+
+B651: the distance is this file's and not the mixer's. The mixer does not start a sound that begins at volume 0, nor
+reads one that falls to 0, and a voice channel only ends when the mixer has read it to its end: a teammate who began
+to talk out of range stayed silent for good, near or not, until the disconnect. Integer arithmetic and constants in this
 section only (no floating point literal in code).
 */
 #define RC_VOICE_CHANNELS	5
@@ -296,12 +299,13 @@ static char rc_szVoice3D[] = "rc_voice_3d";
 static char rc_szVoiceRange[] = "rc_voice_range";
 static char rc_szVoiceWall[] = "rc_voice_wall";
 static char rc_szRcc[] = "rcc";
-static double rc_flVoiceClip = 1000;	// the mixer's nominal clip distance (snd_dma.c sound_nominal_clip_dist)
+static int rc_iVoiceClip = 1000;	// the range without a usable rc_voice_range: a retail sound's of attenuation 1
+static float rc_flVoiceNoAttn;		// 0: the mixer pans, and leaves the distance to RcVoice_Filter
 static float rc_flVoiceEye = 28;	// a player's eyes above his origin
 static float rc_flVoiceOne = 1;
 static int rc_iVoiceEnt[RC_VOICE_CHANNELS];	// the entity each voice channel plays on
 static int rc_iVoiceLp[RC_VOICE_CHANNELS];	// its low pass now, 256 for none
-static int rc_iVoiceGain[RC_VOICE_CHANNELS];	// its volume now, 256 for full
+static int rc_iVoiceGain[RC_VOICE_CHANNELS];	// its volume now, 256 for full, -1 before its first block
 static int rc_iVoiceY[RC_VOICE_CHANNELS];	// the low pass's last output
 static int rc_iVoiceWall[RC_VOICE_CHANNELS];	// the world was between the listener and the speaker at the last block
 static char rc_szVoiceShow[] = "voice_showchannels";
@@ -350,7 +354,7 @@ int RcVoice_Entity( int iChannel )
 	}
 	rc_iVoiceEnt[iChannel] = ent;
 	rc_iVoiceLp[iChannel] = 256;
-	rc_iVoiceGain[iChannel] = 256;
+	rc_iVoiceGain[iChannel] = -1;
 	rc_iVoiceY[iChannel] = 0;
 	rc_iVoiceWall[iChannel] = 0;
 	if ( RcVoice_Show() )
@@ -366,38 +370,46 @@ int RcVoice_EndEntity( int iChannel )
 	return rc_iVoiceEnt[iChannel];
 }
 
-// VoiceSE_StartChannel: the attenuation, so a voice falls silent at rc_voice_range units (retail's 1 for the flat voice)
-float RcVoice_Attn( int iChannel )
+// a teammate's voice, not the flat one, which plays on the listener's own entity (or the camera's he sees through)
+static int RcVoice_Is3D( int iChannel )
 {
-	cvar_t	*r;
+	int	ent;
 
-	if ( iChannel < 0 || iChannel >= RC_VOICE_CHANNELS || rc_iVoiceEnt[iChannel] == cl.viewentity )
-		return rc_flVoiceOne;
-	r = Cvar_FindVar( rc_szVoiceRange );
-	if ( !r || (int)r->value < 100 )
-		return rc_flVoiceOne;
-	return (float)( rc_flVoiceClip / r->value );
+	if ( iChannel < 0 || iChannel >= RC_VOICE_CHANNELS )
+		return 0;
+	ent = rc_iVoiceEnt[iChannel];
+	return ent > 0 && ent <= cl.maxclients && ent < cl.num_entities && ent != cl.viewentity && ent != cl.playernum + 1;
 }
 
-// VoiceSE_GetSoundDataCallback: a speaker the world hides from the listener is muffled and quieter
+// VoiceSE_StartChannel: the attenuation, none for a teammate's voice (RcVoice_Filter), retail's 1 for the flat one
+float RcVoice_Attn( int iChannel )
+{
+	return RcVoice_Is3D( iChannel ) ? rc_flVoiceNoAttn : rc_flVoiceOne;
+}
+
+// VoiceSE_GetSoundDataCallback: the distance, and a speaker the world hides from the listener is muffled and quieter
 void RcVoice_Filter( int iChannel, short *pSamples, int nSamples )
 {
-	int		ent, i, lpT, gT, lp, g, y;
-	vec3_t	eye;
+	int		i, lpT, gT, lp, g, y, range, dist;
+	vec3_t	ear, eye, d;
 	trace_t	trace;
 	cvar_t	*w;
 
-	if ( iChannel < 0 || iChannel >= RC_VOICE_CHANNELS || nSamples <= 0 )
-		return;
-	ent = rc_iVoiceEnt[iChannel];
-	if ( ent <= 0 || ent == cl.viewentity || ent >= cl.num_entities || !cl.worldmodel )
+	if ( nSamples <= 0 || !RcVoice_Is3D( iChannel ) || !cl.worldmodel )
 		return;
 
-	VectorCopy( cl_entities[ent].origin, eye );
+	VectorCopy( cl_entities[rc_iVoiceEnt[iChannel]].origin, eye );
 	eye[2] += rc_flVoiceEye;
+	// in a scene's camera a player still hears from where his body is
+	VectorCopy( listener_origin, ear );
+	if ( cl.viewentity != cl.playernum + 1 )
+	{
+		VectorCopy( cl_entities[cl.playernum + 1].origin, ear );
+		ear[2] += rc_flVoiceEye;
+	}
 	Q_memset( &trace, 0, sizeof( trace ) );
 	trace.fraction = rc_flVoiceOne;
-	SV_RecursiveHullCheck( cl.worldmodel->hulls, 0, 0, 1, listener_origin, eye, &trace );
+	SV_RecursiveHullCheck( cl.worldmodel->hulls, 0, 0, 1, ear, eye, &trace );
 
 	lpT = 256;
 	gT = 256;
@@ -411,6 +423,13 @@ void RcVoice_Filter( int iChannel, short *pSamples, int nSamples )
 			gT = 256;
 		lpT = 52;	// 1 - e^(-2 pi 800 / 22050), in 256ths
 	}
+	w = Cvar_FindVar( rc_szVoiceRange );
+	range = w ? (int)w->value : 0;
+	if ( range < 100 )
+		range = rc_iVoiceClip;
+	VectorSubtract( eye, ear, d );
+	dist = (int)Length( d );
+	gT = dist < range ? gT * ( range - dist ) / range : 0;
 	if ( ( lpT < 256 ) != rc_iVoiceWall[iChannel] )
 	{
 		rc_iVoiceWall[iChannel] = lpT < 256;
@@ -426,6 +445,8 @@ void RcVoice_Filter( int iChannel, short *pSamples, int nSamples )
 	// a quarter of the way to the targets each block, so stepping out from a wall does not click
 	lp = rc_iVoiceLp[iChannel];
 	g = rc_iVoiceGain[iChannel];
+	if ( g < 0 )
+		lp = lpT, g = gT;	// B651: a voice begins as loud as it is, not at full volume
 	lp += ( lpT - lp ) / 4;
 	g += ( gT - g ) / 4;
 	if ( lp - lpT < 4 && lpT - lp < 4 )
