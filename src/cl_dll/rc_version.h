@@ -5,6 +5,6 @@
 #ifndef RC_VERSION_H
 #define RC_VERSION_H
 
-#define RECOF_VERSION	"0.2.7-beta.5"
+#define RECOF_VERSION	"0.2.7-beta.6"
 
 #endif // RC_VERSION_H
