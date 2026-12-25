@@ -350,9 +350,11 @@ void CVoiceStatus::Frame(double frametime)
 }
 
 
+static bool RcVoiceRadio( void );
+
 void CVoiceStatus::CreateEntities()
 {
-	if(!m_VoiceHeadModel)
+	if(!m_VoiceHeadModel || !RcVoiceRadio())
 		return;
 
 	cl_entity_t *localPlayer = gEngfuncs.GetLocalPlayer();
@@ -404,12 +406,12 @@ void CVoiceStatus::CreateEntities()
 
 
 // ReCoF (B425): Cry of Fear's voice is the police officers' radio: a click when anyone starts and stops talking and
-// "via radio channel" under the name. Story co-op as Simon (the server's physinfo "rcs" 1, hl.dll rc_coop.cpp) has
-// no radio: players just talk
+// "via radio channel" under the name. Story co-op (the server's physinfo "rcc" 1, hl.dll rc_coop.cpp) has no radio:
+// players just talk (B652: as police officers too, and without the walkie-talkie over the head)
 static bool RcVoiceRadio( void )
 {
-	const char *pszSimon = gEngfuncs.PhysInfo_ValueForKey( "rcs" );
-	return !pszSimon || strcmp( pszSimon, "1" );
+	const char *pszCoop = gEngfuncs.PhysInfo_ValueForKey( "rcc" );
+	return !pszCoop || strcmp( pszCoop, "1" );
 }
 
 static void RcRadioSound( const char *pszSound, float flVolume )
