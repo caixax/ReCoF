@@ -190,8 +190,30 @@ static void RcVoxTalk( bool bTalk )
 	gEngfuncs.pfnClientCmd( bTalk ? "+voicerecord\n" : "-voicerecord\n" );
 }
 
+// B653: retail halves every other sound while anyone on the server talks (voice_overdrive 2), as a radio in the ear. A
+// voice that comes from a place in the level is one of its sounds: a teammate far away must not turn the level down
+static void RcVoiceDuck( void )
+{
+	static float s_flWas = -1;				// voice_overdrive as it was, while it is held at 1
+	const char *pszCoop = gEngfuncs.PhysInfo_ValueForKey( "rcc" );
+	bool b3D = pszCoop && pszCoop[0] == '1' && gEngfuncs.pfnGetCvarFloat( "rc_voice_3d" ) != 0;
+	if ( b3D == ( s_flWas >= 0 ) )
+		return;
+	if ( b3D )
+	{
+		s_flWas = gEngfuncs.pfnGetCvarFloat( "voice_overdrive" );
+		gEngfuncs.Cvar_SetValue( "voice_overdrive", 1 );
+	}
+	else
+	{
+		gEngfuncs.Cvar_SetValue( "voice_overdrive", s_flWas );
+		s_flWas = -1;
+	}
+}
+
 void RcVoice_Frame( void )
 {
+	RcVoiceDuck();
 	if ( !s_pRcVoiceMode )
 		return;
 
